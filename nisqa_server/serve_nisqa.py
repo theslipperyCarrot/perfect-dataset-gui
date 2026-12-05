@@ -6,7 +6,7 @@ da NISQA eine eigene Torch-Umgebung mitbringt und so unabhängig von
 Demucs/whisperX/DeepFilterNet aktualisiert/neu gestartet werden kann.
 
 Start: uvicorn serve_nisqa:app --port 8050
-(siehe start.sh im Projekt-Wurzelverzeichnis für den kombinierten Start)
+(siehe START.sh im Projekt-Wurzelverzeichnis für den kombinierten Start)
 """
 import gc
 import tempfile

@@ -26,7 +26,7 @@ from modules.reset import reset_all
 from modules.snapshot import create_snapshot, list_snapshots, restore_snapshot, delete_snapshot
 from modules.demucs_separation import process_files as demucs_process_files, list_processed_files
 from modules.uvr_separation import process_files as uvr_process_files
-from modules.segment_and_transcribe import load_manifest, save_manifest
+from modules.segment_and_transcribe import load_manifest, save_manifest, apply_edge_fade
 from modules.quality_score import score_all as nisqa_score_all
 from modules import settings
 from export.export_dataset import export_all, XTTS_DIR, RVC_DIR
@@ -307,7 +307,7 @@ def handle_segment_and_transcribe(device, input_language, progress=gr.Progress()
         scored, failed = nisqa_score_all(progress_cb=_nisqa_cb)
         msg += f"\n\n🎯 NISQA automatisch bewertet: {scored} Clip(s)."
         if failed:
-            msg += f" {failed} fehlgeschlagen (NISQA-Server erreichbar? siehe start.sh)."
+            msg += f" {failed} fehlgeschlagen (NISQA-Server erreichbar? siehe START.sh)."
 
     return msg
 
@@ -391,15 +391,19 @@ def handle_trim_apply(audio_value, clip_filename, entries):
     audio_np = np.asarray(audio_np)
     if audio_np.ndim > 1:
         audio_np = audio_np.mean(axis=1)  # mehrkanalig -> auf Mono reduzieren
-    audio_f32 = audio_np.astype(np.float32) / 32768.0
+    # Robust gegen beide Varianten: Ganzzahl-Array (int16, Gradio-Doku) ODER
+    # bereits float. Float-Werte außerhalb [-1, 1] (= int16-Skala als float)
+    # werden ebenfalls durch 32768 geteilt; danach hart auf [-1, 1] begrenzt,
+    # damit das Schreiben als PCM_16 nie übersteuert (hörbares Clipping).
+    if np.issubdtype(audio_np.dtype, np.integer):
+        audio_f32 = audio_np.astype(np.float32) / float(np.iinfo(audio_np.dtype).max + 1)
+    else:
+        audio_f32 = audio_np.astype(np.float32)
+        if audio_f32.size and float(np.max(np.abs(audio_f32))) > 1.5:
+            audio_f32 = audio_f32 / 32768.0
+    audio_f32 = np.clip(audio_f32, -1.0, 1.0)
 
-    fade_s = settings.get("FADE_DURATION_S")
-    fade_len = min(int(fade_s * sr), len(audio_f32) // 2) if sr else 0
-    if fade_len > 0:
-        fade_in = np.linspace(0.0, 1.0, fade_len)
-        fade_out = np.linspace(1.0, 0.0, fade_len)
-        audio_f32[:fade_len] *= fade_in
-        audio_f32[-fade_len:] *= fade_out
+    audio_f32 = apply_edge_fade(audio_f32, sr, settings.get("FADE_DURATION_S")) if sr else audio_f32
 
     clip_path = SEGMENTS_DIR / clip_filename
     sf.write(str(clip_path), audio_f32, sr, subtype="PCM_16")
@@ -430,7 +434,7 @@ def handle_nisqa_score_all(progress=gr.Progress()):
     entries = load_manifest()
     msg = f"{scored} bewertet"
     if failed:
-        msg += f", {failed} fehlgeschlagen (NISQA-Server erreichbar? siehe start.sh)"
+        msg += f", {failed} fehlgeschlagen (NISQA-Server erreichbar? siehe START.sh)"
     return entries, _review_table_rows(entries), msg
 
 

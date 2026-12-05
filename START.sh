@@ -88,11 +88,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# GEÄNDERT: 'exec' (damit kill den Server selbst trifft) und --host 127.0.0.1
 echo "Starte NISQA-Server (Port 8050)..."
 (
     cd "$SCRIPT_DIR/nisqa_server"
     export LD_LIBRARY_PATH="$(torch_ld_library_path "$NISQA_PY")"
-    "$NISQA_PY" -m uvicorn serve_nisqa:app --port 8050 --host 0.0.0.0
+    exec "$NISQA_PY" -m uvicorn serve_nisqa:app --port 8050 --host 127.0.0.1
 ) &
 BG_PIDS+=($!)
 
@@ -100,7 +101,7 @@ echo "Starte Denoise-Server (Port 8051)..."
 (
     cd "$SCRIPT_DIR/denoise_server"
     export LD_LIBRARY_PATH="$(torch_ld_library_path "$DENOISE_PY")"
-    "$DENOISE_PY" -m uvicorn serve_denoise:app --port 8051 --host 0.0.0.0
+    exec "$DENOISE_PY" -m uvicorn serve_denoise:app --port 8051 --host 127.0.0.1
 ) &
 BG_PIDS+=($!)
 
@@ -110,7 +111,7 @@ if [ -x "$SEPARATOR_PY" ]; then
     (
         cd "$SCRIPT_DIR/separator_server"
         export LD_LIBRARY_PATH="$(torch_ld_library_path "$SEPARATOR_PY")"
-        "$SEPARATOR_PY" -m uvicorn serve_separator:app --port 8052 --host 0.0.0.0
+        exec "$SEPARATOR_PY" -m uvicorn serve_separator:app --port 8052 --host 127.0.0.1
     ) &
     BG_PIDS+=($!)
     SEPARATOR_ENABLED=1
@@ -145,7 +146,13 @@ export LD_LIBRARY_PATH="$(torch_ld_library_path "$MAIN_PY")"
 "$MAIN_PY" app.py
 status=$?
 
-if [ $status -ne 0 ]; then
+# GEÄNDERT: Hintergrund-Server sofort beenden (gibt GPU-Speicher frei),
+# danach den trap abschalten, damit cleanup am Skriptende nicht nochmal läuft
+cleanup
+trap - EXIT
+
+# GEÄNDERT: Strg+C (Code 130) gilt als normales Beenden
+if [ $status -ne 0 ] && [ $status -ne 130 ]; then
     pause_on_error
 fi
 

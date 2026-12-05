@@ -1,7 +1,7 @@
 """
 Client für den separaten NISQA-Server (siehe nisqa_server/).
 Läuft bewusst als eigener Prozess (eigene Torch-Umgebung, per
-start.sh zusammen mit der PD-GUI gestartet) statt eingebettet in
+START.sh zusammen mit der PD-GUI gestartet) statt eingebettet in
 diesen Prozess.
 """
 import sys

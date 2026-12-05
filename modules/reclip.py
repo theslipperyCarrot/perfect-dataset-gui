@@ -67,6 +67,8 @@ def reclip_all(device: str = "cuda", language: str = WHISPERX_LANGUAGE, progress
                 device=device, language=language,
             )
             if not ok:
+                print(f"[reclip] {entry.id}: Versuch {attempt}/{max_attempts}: kein Neu-Zuschnitt möglich "
+                      f"(keine Wörter im Fenster oder Quelldatei fehlt)", flush=True)
                 continue
 
             candidate_audio, sr = extract_clip_audio(source_path, new_start, new_end)
@@ -77,6 +79,9 @@ def reclip_all(device: str = "cuda", language: str = WHISPERX_LANGUAGE, progress
             finally:
                 tmp_path.unlink(missing_ok=True)
 
+            print(f"[reclip] {entry.id}: Versuch {attempt}/{max_attempts} (Fenster ±{window_margin:.1f}s): "
+                  f"Score vorher {original_score:.2f} -> Kandidat "
+                  f"{'n/a' if candidate_score is None else f'{candidate_score:.2f}'}", flush=True)
             if candidate_score is not None and (best_result is None or candidate_score > best_result[0]):
                 best_result = (candidate_score, candidate_audio, sr, new_start, new_end)
             if best_result is not None and best_result[0] >= threshold:

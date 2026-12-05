@@ -124,7 +124,7 @@ def process_file(
     except requests.exceptions.ConnectionError:
         return DemucsResult(
             str(raw_path), "", False,
-            "separator_server nicht erreichbar. Läuft er? (siehe start.sh / "
+            "separator_server nicht erreichbar. Läuft er? (siehe START.sh / "
             "separator_server/install.sh, Port 8052)",
         )
     except Exception as e:

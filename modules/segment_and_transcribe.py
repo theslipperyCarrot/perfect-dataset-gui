@@ -36,6 +36,7 @@ from modules.text_compare import word_error_rate
 from modules.torchaudio_compat import ensure_patched as ensure_torchaudio_compat
 
 VAD_SAMPLE_RATE = 16000
+_VAD_START_TOL_S = 0.10
 
 MANIFEST_PATH = SEGMENTS_DIR / "manifest.json"
 
@@ -165,8 +166,12 @@ def _clamp_words_to_vad(words: list[dict], intervals: list[tuple[float, float]])
         s, e = interval
         if w["end"] > e:
             w["end"] = e
-        if w["start"] < s:
-            w["start"] = s
+        # Silero setzt den Sprachbeginn bei leisen/weichen Wortanfängen (z.B.
+        # "Hallo", "Die") oft etwas zu spät. Ein hartes Kappen des Wortanfangs
+        # auf den VAD-Beginn schnitt solche Anfänge ab; deshalb nur noch
+        # Ausreißer kappen, die MEHR als _VAD_START_TOL_S vor dem VAD liegen.
+        if w["start"] < s - _VAD_START_TOL_S:
+            w["start"] = s - _VAD_START_TOL_S
         if w["end"] < w["start"]:  # entarteter Fall nach dem Kappen vermeiden
             w["end"] = w["start"]
         clamped.append(w)
@@ -176,122 +181,296 @@ def _clamp_words_to_vad(words: list[dict], intervals: list[tuple[float, float]])
 # ---------------------------------------------------------------------
 # Schritt 2: Clip-Grenzen DIREKT aus den Wort-Timestamps bauen
 # ---------------------------------------------------------------------
-# Bewusst NICHT mehr über grobe VAD-Intervalle + nachträgliches Wortgrenzen-
-# Snapping (das brauchte bei zu langen Abschnitten einen blinden Zeit-Hart-
-# Split, der mitten im Wort schneiden konnte, siehe Git-Historie). Stattdessen
-# läuft der Algorithmus direkt über die Wortliste: eine Clip-Grenze ist
-# IMMER eine Wort-Grenze, kann also nie mitten im Wort landen. Getrennt wird,
-# sobald der Clip schon lang genug ist (min_duration erreicht) UND entweder
-# (a) das letzte Wort mit Satzende oder Komma endet, oder (b) eine
-# ausreichend große Pause zum nächsten Wort folgt — (a) greift auch dann,
-# wenn an dieser Stelle gar keine messbare Pause vorhanden ist (z.B. beim
-# schnellen Vorlesen, wo an Kommas kaum pausiert wird).
+# Eine Clip-Grenze ist IMMER eine Wortgrenze, kann also nie mitten im Wort
+# landen. Seit 0.24.0 gilt zusätzlich: ein Komma trennt NUR NOCH, wenn dort
+# auch eine messbare Pause folgt (COMMA_SPLIT_MIN_GAP_S) — beim schnellen
+# Vorlesen wird an Kommas oft gar nicht pausiert, ein Schnitt dort zerlegt
+# einen Satz, der als Ganzes noch unter die Maximallänge passt, ohne Not in
+# zwei Clips mit fast pausenlosem, schwer sauber schneidbarem Übergang.
+# Muss ein Satz wegen der Maximallänge trotzdem geteilt werden, wird
+# rückwärts nach der BESTEN Trennstelle im bisherigen Clip gesucht (Komma
+# vor beliebigem Wort), statt stur vor dem Wort zu schneiden, das gerade
+# nicht mehr hineinpasst.
+#
+# Rückgabe sind WORT-INDEX-Bereiche (erstes, letztes Wort), keine Zeiten —
+# die tatsächlichen Schnittzeiten bestimmt danach _place_boundaries() mit
+# Blick ins Audiosignal, und der Clip-Text ergibt sich exakt aus den
+# Wörtern des Bereichs (kein Zeit-Toleranzfenster mehr, das Nachbarwörter
+# versehentlich mitnehmen oder auslassen konnte).
 
-def _ends_at_natural_break(word_text: str) -> bool:
-    """True, wenn ein Wort mit Satzende- oder Komma-Interpunktion endet.
-    whisperX hängt Satzzeichen direkt ans vorangehende Wort an (z.B.
-    "angekündigt." oder "haben,"), daher reicht ein einfacher endswith-Check."""
-    return word_text.strip().endswith((".", "!", "?", "…", ",", ";", ":"))
-
-
-def _pad_clip_boundaries(
-    clips: list[tuple[float, float]], pad_s: float,
-) -> list[tuple[float, float]]:
-    """Erweitert jeden Clip um eine kleine Sicherheits-Vorlaufzeit vor dem
-    ersten und nach dem letzten Wort. Grund: whisperX' Wortausrichtung ist am
-    Rand nicht perfekt — der gemeldete Wort-Timestamp kann leicht zu spät
-    (Wortanfang) bzw. zu früh (Wortende) liegen. Ohne Polster fehlt dann im
-    Audio der Anfang eines Wortes, obwohl es im Transkript korrekt steht.
-
-    Jede Seite bekommt das VOLLE Polster, unabhängig davon, wie groß die
-    Lücke zum Nachbar-Clip ist. Das kann bei sehr eng benachbarten oder
-    pausenlos aneinandergrenzenden Clips (siehe _ends_at_natural_break —
-    seit 0.18.0 wird auch OHNE messbare Pause an Satzzeichen getrennt) zu
-    einer minimalen Überlappung führen: ein paar hundertstel Sekunden
-    Audiomaterial tauchen dann am Ende des einen UND am Anfang des nächsten
-    Clips auf. Das ist bewusst in Kauf genommen — unhörbar/belanglos fürs
-    Training, im Gegensatz zu einem abgeschnittenen oder fehlenden Wort.
-    Frühere Version hat das Polster stattdessen auf die vorhandene Lücke
-    begrenzt (nie Überlappung) — genau an den jetzt häufigen pausenlosen
-    Satzzeichen-Schnitten gab es dadurch aber GAR kein Polster, weil die
-    Lücke dort oft 0 ist."""
-    if not clips or pad_s <= 0:
-        return clips
-
-    starts = [c[0] for c in clips]
-    ends = [c[1] for c in clips]
-
-    for i in range(len(clips) - 1):
-        ends[i] += pad_s
-        starts[i + 1] = max(0.0, starts[i + 1] - pad_s)
-
-    starts[0] = max(0.0, starts[0] - pad_s)
-    ends[-1] = ends[-1] + pad_s
-
-    return list(zip(starts, ends))
+_SENTENCE_END_CHARS = (".", "!", "?", "…")
+_SOFT_BREAK_CHARS = (",", ";", ":")
 
 
-def _build_clips_from_words(
+def _break_tier(word_text: str, gap: float, silence_gap: float, comma_min_gap: float) -> int:
+    """Wie gut eignet sich die Stelle NACH diesem Wort als Trennstelle?
+    3 = Satzende, 2 = Pause (>= silence_gap) oder Komma mit ausreichender
+    Pause, 1 = Komma ohne Pause (nur Notlösung bei zu langem Satz), 0 = nein.
+    whisperX hängt Satzzeichen direkt ans vorangehende Wort an."""
+    text = word_text.strip()
+    if text.endswith(_SENTENCE_END_CHARS):
+        return 3
+    if gap >= silence_gap:
+        return 2
+    if text.endswith(_SOFT_BREAK_CHARS):
+        if comma_min_gap <= 0 or gap >= comma_min_gap:
+            return 2
+        return 1
+    return 0
+
+
+def _build_clip_ranges(
     words: list[dict],
     max_duration: float,
     min_duration: float,
     silence_gap: float,
-    pad_s: float,
-) -> list[tuple[float, float]]:
-    if not words:
+    comma_min_gap: float,
+) -> list[tuple[int, int]]:
+    n = len(words)
+    if n == 0:
         return []
 
-    clips = []
-    current: list[dict] = [words[0]]
+    ranges: list[tuple[int, int]] = []
+    i = 0
+    while i < n:
+        k = i
+        forced = False
+        while k + 1 < n:
+            nxt = words[k + 1]
+            if nxt["end"] - words[i]["start"] > max_duration:
+                forced = True  # nächstes Wort würde den Clip zu lang machen
+                break
+            cur_dur = words[k]["end"] - words[i]["start"]
+            gap = nxt["start"] - words[k]["end"]
+            if cur_dur >= min_duration and _break_tier(words[k]["text"], gap, silence_gap, comma_min_gap) >= 2:
+                break
+            k += 1
 
-    for word in words[1:]:
-        clip_start = current[0]["start"]
-        current_end = current[-1]["end"]
-        current_duration = current_end - clip_start
-        gap_before = word["start"] - current_end
-        prospective_duration = word["end"] - clip_start
+        if forced:
+            best_b, best_tier = k, 0
+            for b in range(i, k + 1):
+                if words[b]["end"] - words[i]["start"] < min_duration:
+                    continue
+                gap_b = words[b + 1]["start"] - words[b]["end"]
+                tier = _break_tier(words[b]["text"], gap_b, silence_gap, comma_min_gap)
+                if tier > 0 and tier >= best_tier:
+                    best_b, best_tier = b, tier
+            k = best_b
 
-        close_here = False
-        if prospective_duration > max_duration:
-            # Dieses Wort noch mit reinzunehmen würde den Clip zu lang machen
-            # -> auf jeden Fall vorher schließen (Grenze = Ende des letzten
-            # Wortes, das noch reinpasst -> nie mitten im Wort).
-            close_here = True
-        elif current_duration >= min_duration and _ends_at_natural_break(current[-1]["text"]):
-            # Satzende oder Komma erreicht, Clip schon lang genug -> hier
-            # trennen, AUCH wenn keine messbare Pause folgt (beim schnellen
-            # Vorlesen wird an Kommas oft kaum oder gar nicht pausiert, das
-            # Satzzeichen selbst ist trotzdem eine sinnvolle Trennstelle).
-            close_here = True
-        elif gap_before >= silence_gap and current_duration >= min_duration:
-            # Natürliche Pause gefunden UND der Clip ist schon lang genug ->
-            # hier trennen, statt bis zum Maximum weiterzusammeln.
-            close_here = True
+        ranges.append((i, k))
+        i = k + 1
 
-        if close_here:
-            clips.append((current[0]["start"], current[-1]["end"]))
-            current = [word]
-        else:
-            current.append(word)
-
-    if current:
-        clips.append((current[0]["start"], current[-1]["end"]))
-
-    # Clips unter der Mindestlänge mit dem vorherigen zusammenlegen, statt sie
-    # zu verwerfen (kann bei erzwungenen Schnitten am Dateiende entstehen) —
-    # aber NIEMALS über die Maximallänge hinaus, sonst wäre die 10s-Grenze
-    # wieder ausgehebelt. Passt der kurze Rest nicht mehr rein, wird er weiter
-    # unten einfach verworfen (besser ein fehlendes Wort als ein zu langer Clip).
-    merged: list[tuple[float, float]] = []
-    for start, end in clips:
-        if merged and (end - start) < min_duration:
-            prev_start, prev_end = merged[-1]
-            if (end - prev_start) <= max_duration:
-                merged[-1] = (prev_start, end)
+    # Zu kurze Clips (Rest am Dateiende o.ä.) mit dem vorherigen zusammenlegen,
+    # aber NIEMALS über die Maximallänge hinaus; passt der Rest nicht mehr,
+    # wird er unten verworfen (besser ein fehlendes Wort als ein zu langer Clip).
+    merged: list[tuple[int, int]] = []
+    for a, b in ranges:
+        dur = words[b]["end"] - words[a]["start"]
+        if merged and dur < min_duration:
+            pa, _pb = merged[-1]
+            if words[b]["end"] - words[pa]["start"] <= max_duration:
+                merged[-1] = (pa, b)
                 continue
-        merged.append((start, end))
+        merged.append((a, b))
 
-    return _pad_clip_boundaries([(s, e) for s, e in merged if e - s >= min_duration], pad_s)
+    return [(a, b) for a, b in merged if words[b]["end"] - words[a]["start"] >= min_duration]
+
+
+# ---------------------------------------------------------------------
+# Schritt 2b: tatsächliche Schnittzeiten aus dem AUDIOSIGNAL bestimmen
+# ---------------------------------------------------------------------
+# whisperX-Wortzeiten sind am Rand um zehn bis hundert Millisekunden
+# unsicher (Anfänge oft zu spät, Enden schwanken). Ein festes Polster nach
+# beiden Seiten (bis 0.24.0) zieht bei Wörtern OHNE Pause dazwischen
+# Fragmente des Nachbarworts in den Clip ("...einzuverleiben, sei"), und
+# bei zu spät gemeldeten Anfängen reicht es nicht. Deshalb jetzt:
+#   * Zwei Clips, deren Wörter (fast) direkt aneinandergrenzen
+#     (Lücke < 2 × Polster): EIN gemeinsamer Schnittpunkt an der leisesten
+#     Stelle der Wortnaht (Energie-Minimum, am nächsten Nulldurchgang) —
+#     keine Überlappung, kein doppeltes Audio, nie tiefer als ein halbes
+#     Wort in ein Nachbarwort hinein.
+#   * Echte Pause dazwischen (oder Datei-Rand): normales Polster, auf die
+#     halbe Lücke begrenzt, und — falls der Schnitt dort noch mitten in
+#     Sprache läge (Zeitmarke zu spät/früh) — Verlängerung bis zur ersten
+#     stillen Stelle (max. BOUNDARY_EXTEND_MAX_S).
+
+_ENV_FRAME_S = 0.02
+_ENV_HOP_S = 0.005
+# Frames höchstens so viel dB leiser als das 90. Perzentil des Signals gelten
+# noch als "Sprache" (Atem liegt typisch deutlich darunter).
+_SPEECH_LEVEL_DB = 25.0
+_ZERO_CROSS_RADIUS_S = 0.005
+_MIN_WORD_DUR_S = 0.04
+
+
+@dataclass
+class _BoundaryCtx:
+    audio: np.ndarray
+    sr: int
+    env_db: np.ndarray
+    hop_t: float
+    thr_db: float
+    pad_s: float
+    snap_radius_s: float
+    extend_max_s: float
+    total_s: float
+
+
+def _make_boundary_ctx(audio: np.ndarray, sr: int, pad_s: float, snap_radius_s: float, extend_max_s: float) -> _BoundaryCtx:
+    audio = np.asarray(audio, dtype=np.float32)
+    if audio.ndim > 1:
+        audio = audio.mean(axis=1)
+    frame = max(1, int(_ENV_FRAME_S * sr))
+    hop = max(1, int(_ENV_HOP_S * sr))
+    if len(audio) >= frame:
+        rms = librosa.feature.rms(y=audio, frame_length=frame, hop_length=hop, center=True)[0]
+        env_db = 20.0 * np.log10(rms + 1e-8)
+        if len(env_db) >= 3:
+            env_db = np.convolve(env_db, np.ones(3) / 3.0, mode="same")
+    else:
+        env_db = np.full(1, -160.0)
+    thr_db = float(np.percentile(env_db, 90)) - _SPEECH_LEVEL_DB
+    return _BoundaryCtx(
+        audio=audio, sr=sr, env_db=env_db, hop_t=hop / sr, thr_db=thr_db,
+        pad_s=pad_s, snap_radius_s=snap_radius_s, extend_max_s=extend_max_s,
+        total_s=len(audio) / sr,
+    )
+
+
+def _t2i(ctx: _BoundaryCtx, t: float) -> int:
+    return int(min(max(round(t / ctx.hop_t), 0), len(ctx.env_db) - 1))
+
+
+def _nearest_zero_crossing(ctx: _BoundaryCtx, t: float) -> float:
+    """Nächster Nulldurchgang des Signals innerhalb weniger Millisekunden —
+    ein Schnitt dort erzeugt keinen Sprung (Klick) im Signal."""
+    i0 = int(t * ctx.sr)
+    rad = int(_ZERO_CROSS_RADIUS_S * ctx.sr)
+    lo = max(0, i0 - rad)
+    hi = min(len(ctx.audio) - 1, i0 + rad)
+    if hi - lo < 2:
+        return t
+    seg = ctx.audio[lo:hi + 1]
+    sign = np.signbit(seg)
+    zc = np.nonzero(sign[:-1] != sign[1:])[0]
+    if len(zc) == 0:
+        return t
+    best = zc[int(np.argmin(np.abs((lo + zc) - i0)))]
+    return (lo + int(best)) / ctx.sr
+
+
+def _extend_while_speech(ctx: _BoundaryCtx, t: float, direction: int, limit_t: float) -> float:
+    """Liegt der Schnitt `t` noch mitten in Sprache (Pegel über der Sprach-
+    Schwelle), wird er in `direction` (+1 = später, -1 = früher) bis zur
+    ersten stillen Stelle verschoben — höchstens extend_max_s und nie über
+    `limit_t` hinaus. Ist an `t` schon Stille, bleibt alles unverändert."""
+    if ctx.extend_max_s <= 0:
+        return t
+    idx = _t2i(ctx, t)
+    limit_idx = _t2i(ctx, limit_t)
+    max_steps = int(round(ctx.extend_max_s / ctx.hop_t))
+    steps = 0
+    while steps < max_steps:
+        if ctx.env_db[idx] <= ctx.thr_db:
+            break  # Stille erreicht
+        nxt = idx + direction
+        if nxt < 0 or nxt >= len(ctx.env_db):
+            break
+        if (direction > 0 and nxt > limit_idx) or (direction < 0 and nxt < limit_idx):
+            break
+        idx = nxt
+        steps += 1
+    return idx * ctx.hop_t
+
+
+def _shared_cut(ctx: _BoundaryCtx, l_end: float, l_dur: float, r_start: float, r_dur: float) -> float:
+    """Gemeinsamer Schnittpunkt an einer (fast) pausenlosen Wortnaht."""
+    center = (l_end + r_start) / 2.0
+    if ctx.snap_radius_s <= 0:
+        return _nearest_zero_crossing(ctx, center)
+
+    r = ctx.snap_radius_s
+    lo = max(min(l_end, r_start) - r, l_end - 0.5 * max(l_dur, _MIN_WORD_DUR_S))
+    hi = min(max(l_end, r_start) + r, r_start + 0.5 * max(r_dur, _MIN_WORD_DUR_S))
+    if hi <= lo:
+        return _nearest_zero_crossing(ctx, center)
+
+    i_lo, i_hi = _t2i(ctx, lo), _t2i(ctx, hi)
+    if i_hi <= i_lo:
+        return _nearest_zero_crossing(ctx, center)
+    idxs = np.arange(i_lo, i_hi + 1)
+    times = idxs * ctx.hop_t
+    # leichte Bevorzugung der Mitte, damit das Minimum nicht ohne Grund wandert
+    cost = ctx.env_db[idxs] + 4.0 * np.abs(times - center) / max(r, 0.01)
+    c = float(times[int(np.argmin(cost))])
+    return _nearest_zero_crossing(ctx, c)
+
+
+def _resolve_boundary(ctx: _BoundaryCtx, left, right, adjacent: bool = True):
+    """Bestimmt die Schnittzeiten an EINER Nahtstelle.
+
+    left  = (Ende des letzten Worts des linken Clips, dessen Dauer) oder None
+    right = (Anfang des ersten Worts des rechten Clips, dessen Dauer) oder None
+    adjacent = False, wenn zwischen beiden Wörtern andere (verworfene) Wörter liegen.
+
+    Rückgabe: (Ende des linken Clips | None, Anfang des rechten Clips | None, Modus)
+    mit Modus 'cut' (gemeinsamer Schnitt), 'pause' oder 'edge'."""
+    pad = ctx.pad_s
+    if left is not None and right is not None:
+        l_end, l_dur = left
+        r_start, r_dur = right
+        gap = r_start - l_end
+        if adjacent and gap < 2.0 * pad:
+            c = _shared_cut(ctx, l_end, l_dur, r_start, r_dur)
+            return c, c, "cut"
+        mid = (l_end + r_start) / 2.0
+        e = min(l_end + pad, max(mid, l_end))
+        s = max(r_start - pad, min(mid, r_start))
+        e = _extend_while_speech(ctx, e, +1, max(mid, e))
+        s = _extend_while_speech(ctx, s, -1, min(mid, s))
+        return _nearest_zero_crossing(ctx, e), _nearest_zero_crossing(ctx, s), "pause"
+
+    if right is not None:  # kein linker Nachbar: Datei-/Fensteranfang
+        s = max(0.0, right[0] - pad)
+        s = _extend_while_speech(ctx, s, -1, 0.0)
+        return None, _nearest_zero_crossing(ctx, s), "edge"
+
+    if left is not None:  # kein rechter Nachbar: Datei-/Fensterende
+        e = min(ctx.total_s, left[0] + pad)
+        e = _extend_while_speech(ctx, e, +1, ctx.total_s)
+        return _nearest_zero_crossing(ctx, e), None, "edge"
+
+    return None, None, "edge"
+
+
+def _place_boundaries(
+    ctx: _BoundaryCtx, words: list[dict], ranges: list[tuple[int, int]],
+) -> list[tuple[float, float, str, str]]:
+    """Liefert je Wortbereich (start_s, end_s, modus_start, modus_ende)."""
+    n = len(ranges)
+    starts = [0.0] * n
+    ends = [0.0] * n
+    mode_s = [""] * n
+    mode_e = [""] * n
+
+    def first(i):
+        w = words[ranges[i][0]]
+        return (w["start"], max(w["end"] - w["start"], _MIN_WORD_DUR_S))
+
+    def last(i):
+        w = words[ranges[i][1]]
+        return (w["end"], max(w["end"] - w["start"], _MIN_WORD_DUR_S))
+
+    _, starts[0], mode_s[0] = _resolve_boundary(ctx, None, first(0))
+    ends[n - 1], _, mode_e[n - 1] = _resolve_boundary(ctx, last(n - 1), None)
+
+    for i in range(n - 1):
+        adjacent = ranges[i + 1][0] == ranges[i][1] + 1
+        e, s, mode = _resolve_boundary(ctx, last(i), first(i + 1), adjacent=adjacent)
+        ends[i], starts[i + 1] = e, s
+        mode_e[i] = mode_s[i + 1] = mode
+
+    return [(starts[i], ends[i], mode_s[i], mode_e[i]) for i in range(n)]
 
 
 # ---------------------------------------------------------------------
@@ -347,9 +526,18 @@ def _transcribe_with_words(
     return words
 
 
-def _text_for_range(words: list[dict], start: float, end: float) -> str:
-    return " ".join(w["text"].strip() for w in words if w["start"] >= start - 0.05 and w["end"] <= end + 0.05).strip()
-
+def apply_edge_fade(audio: np.ndarray, sr: int, fade_s: float) -> np.ndarray:
+    """Cosinus-Fade-in/-out an beiden Rändern (float32, Bereich [-1, 1]).
+    Cosinus statt linear: weicherer Übergang ohne Knick an Anfang/Ende der
+    Rampe. Arbeitet auf einer Kopie und kürzt die Rampe, wenn der Clip
+    kürzer als zwei Rampen ist."""
+    out = np.array(audio, dtype=np.float32, copy=True)
+    fade_len = min(int(fade_s * sr), len(out) // 2)
+    if fade_len > 0:
+        ramp = (0.5 - 0.5 * np.cos(np.linspace(0.0, np.pi, fade_len))).astype(np.float32)
+        out[:fade_len] *= ramp
+        out[-fade_len:] *= ramp[::-1]
+    return out
 
 
 def _trim_and_fade(clip_audio: np.ndarray, sr: int, top_db: float, max_trim_s: float, fade_s: float) -> np.ndarray:
@@ -378,74 +566,7 @@ def _trim_and_fade(clip_audio: np.ndarray, sr: int, top_db: float, max_trim_s: f
     if len(trimmed) == 0:
         trimmed = clip_audio  # komplett unter der Schwelle -> lieber nichts wegschneiden
 
-    fade_len = min(int(fade_s * sr), len(trimmed) // 2)
-    if fade_len > 0:
-        fade_in = np.linspace(0.0, 1.0, fade_len)
-        fade_out = np.linspace(1.0, 0.0, fade_len)
-        trimmed[:fade_len] *= fade_in
-        trimmed[-fade_len:] *= fade_out
-
-    return trimmed
-
-
-def _snap_to_energy_minimum(
-    audio: np.ndarray, sr: int, time_s: float, radius_s: float, frame_s: float = 0.01,
-    max_ratio: float = 0.5,
-) -> float:
-    """Sucht in einem kleinen Fenster um `time_s` herum (±radius_s) den Punkt
-    mit der geringsten lokalen Energie (RMS) im tatsächlichen Audiosignal und
-    gibt dessen Zeit zurück, statt stur der übergebenen (von whisperX
-    gemeldeten) Zeit zu vertrauen.
-
-    Grund: whisperX' Wort-Zeitstempel können um ein paar zehn/hundert
-    Millisekunden danebenliegen — mehr Kontext (siehe reclip_entry/
-    _find_best_matching_span) hilft dagegen bei fehlenden/zusätzlichen
-    WÖRTERN, aber nicht bei dieser Art Millisekunden-Ungenauigkeit an sich
-    (Praxisbeispiel: Wortfragmente am Clip-Rand trotz erweitertem
-    Suchfenster). Die tatsächliche Sprechpause zwischen zwei Wörtern ist
-    akustisch die Stelle mit der geringsten Energie im Signal — die wird
-    hier direkt gesucht, statt sich auf eine Modell-Vorhersage zu verlassen.
-
-    Sicherheitsschwelle: Es wird NUR gesnappt, wenn der gefundene leiseste
-    Punkt höchstens `max_ratio` (Default 50%) der Energie am ursprünglichen
-    Punkt hat — also deutlich leiser, nicht nur marginal. Ohne diese Schwelle
-    (Erstfassung 0.23.2) wurde blind das globale Minimum im Suchradius
-    genommen, auch wenn es kaum leiser war als der Ausgangspunkt — dadurch
-    konnte die Grenze zu einer beliebigen Mikropause mitten im Satz
-    springen statt an der tatsächlichen Wort-/Satzgrenze zu bleiben
-    (Praxisbeispiel: Text am Satzende wurde teils komplett abgeschnitten).
-
-    radius_s <= 0 deaktiviert das Snapping (Originalzeit wird unverändert
-    zurückgegeben)."""
-    if radius_s <= 0:
-        return time_s
-
-    center = int(time_s * sr)
-    radius = int(radius_s * sr)
-    frame = max(1, int(frame_s * sr))
-    hop = max(1, frame // 2)
-
-    lo = max(0, center - radius)
-    hi = min(len(audio), center + radius)
-    if hi - lo < frame:
-        return time_s
-
-    ref_start = max(0, center - frame // 2)
-    ref_window = audio[ref_start:ref_start + frame]
-    orig_rms = float(np.sqrt(np.mean(np.square(ref_window)))) if len(ref_window) else 0.0
-
-    best_idx, best_rms = None, None
-    for i in range(lo, hi - frame + 1, hop):
-        window = audio[i:i + frame]
-        rms = float(np.sqrt(np.mean(np.square(window))))
-        if best_rms is None or rms < best_rms:
-            best_rms, best_idx = rms, i
-
-    if best_idx is None:
-        return time_s
-    if orig_rms > 0 and best_rms > orig_rms * max_ratio:
-        return time_s  # keine deutliche Verbesserung -> Originalgrenze behalten
-    return (best_idx + frame / 2) / sr
+    return apply_edge_fade(trimmed, sr, fade_s)
 
 
 def _find_best_matching_span(words: list[dict], expected_text: str):
@@ -458,8 +579,8 @@ def _find_best_matching_span(words: list[dict], expected_text: str):
     erweiterten Suchfenster) ist das schnell genug für eine einfache
     Brute-Force-Suche.
 
-    Gibt (start_s, end_s, restfehler_wer) der besten Übereinstimmung zurück,
-    oder None, falls `words` leer ist."""
+    Gibt (start_s, end_s, restfehler_wer, erstes_wort_idx, wort_idx_ende_exklusiv)
+    der besten Übereinstimmung zurück, oder None, falls `words` leer ist."""
     if not words:
         return None
 
@@ -487,7 +608,7 @@ def _find_best_matching_span(words: list[dict], expected_text: str):
     if best is None:
         return None
     wer, i, j = best
-    return words[i]["start"], words[j - 1]["end"], wer
+    return words[i]["start"], words[j - 1]["end"], wer, i, j
 
 
 def reclip_entry(
@@ -555,17 +676,34 @@ def reclip_entry(
         match = _find_best_matching_span(words, entry.text)
         if match is None:
             return False, None, None, None
-        rel_start, rel_end, wer = match
+        rel_start, rel_end, wer, wi, wj = match
 
-        # KEIN Energie-Snapping mehr hier (anders als noch in 0.23.2): die
-        # Wortfolgen-Suche oben hat die Grenzen bereits anhand des
-        # tatsächlichen Textabgleichs bestimmt — ein nachträgliches, blindes
-        # Snapping auf den nächsten leisen Punkt im Suchradius konnte dieses
-        # genauere Ergebnis wieder verschieben (z.B. zu einer kurzen
-        # Mikropause mitten im Satz statt der echten Satzgrenze) und damit
-        # die Verbesserung der Kontrollschleife zunichtemachen.
-        new_start = window_start + max(0.0, rel_start - pad_s)
-        new_end = min(window_end, window_start + rel_end + pad_s)
+        # Schnittzeiten mit derselben Logik wie in Tab 3 (siehe
+        # _resolve_boundary): gemeinsamer Schnitt an pausenlosen Wortnähten
+        # statt festem Polster, das Fragmente des Nachbarworts mitnimmt.
+        # Die tatsächlichen Nachbarwörter im erweiterten Fenster sind hier
+        # bekannt und werden als linker/rechter Nachbar mitgegeben.
+        ctx = _make_boundary_ctx(
+            window_audio, sr, pad_s,
+            settings.get("ENERGY_SNAP_RADIUS_S"), settings.get("BOUNDARY_EXTEND_MAX_S"),
+        )
+
+        def _w_start(idx):
+            return (words[idx]["start"], max(words[idx]["end"] - words[idx]["start"], _MIN_WORD_DUR_S))
+
+        def _w_end(idx):
+            return (words[idx]["end"], max(words[idx]["end"] - words[idx]["start"], _MIN_WORD_DUR_S))
+
+        left = _w_end(wi - 1) if wi > 0 else None
+        _, rel_new_start, mode_s = _resolve_boundary(ctx, left, _w_start(wi))
+        right = _w_start(wj) if wj < len(words) else None
+        rel_new_end, _, mode_e = _resolve_boundary(ctx, _w_end(wj - 1), right)
+
+        new_start = window_start + max(0.0, rel_new_start)
+        new_end = min(window_end, window_start + rel_new_end)
+        print(f"[reclip] {entry.id}: Treffer-WER {wer:.2f} (Wörter {wi}-{wj - 1} von {len(words)} im Fenster), "
+              f"Grenzen {entry.start_s:.2f}-{entry.end_s:.2f} -> {new_start:.2f}-{new_end:.2f} "
+              f"(Start: {mode_s}, Ende: {mode_e})", flush=True)
 
         return True, new_start, new_end, wer
     finally:
@@ -619,16 +757,19 @@ def process_file(processed_path: Path, device: str = "cuda", language: str = WHI
     max_duration = settings.get("MAX_CLIP_DURATION_S")
     min_duration = settings.get("MIN_CLIP_DURATION_S")
     silence_gap = settings.get("MIN_SILENCE_GAP_S")
+    comma_min_gap = settings.get("COMMA_SPLIT_MIN_GAP_S")
     pad_s = settings.get("WORD_BOUNDARY_PAD_S")
 
-    clip_bounds = _build_clips_from_words(words, max_duration, min_duration, silence_gap, pad_s)
-    print(f"[segment] {processed_path.name}: {len(clip_bounds)} Clip(s) aus Wort-Timestamps "
+    ranges = _build_clip_ranges(words, max_duration, min_duration, silence_gap, comma_min_gap)
+    print(f"[segment] {processed_path.name}: {len(ranges)} Clip(s) aus Wort-Timestamps "
           f"gebaut (max. {max_duration}s, min. {min_duration}s)")
-    if not clip_bounds:
+    if not ranges:
         return []
 
     # Audio laden (voller Arbeitsstandard, nicht die 16kHz-VAD-Kopie)
     audio, sr = sf.read(str(processed_path))
+    if audio.ndim > 1:
+        audio = audio.mean(axis=1)
     if sr != WORKING_SAMPLE_RATE:
         audio = librosa.resample(audio.astype(np.float32), orig_sr=sr, target_sr=WORKING_SAMPLE_RATE)
         sr = WORKING_SAMPLE_RATE
@@ -637,12 +778,13 @@ def process_file(processed_path: Path, device: str = "cuda", language: str = WHI
     max_trim_s = settings.get("SILENCE_TRIM_MAX_S")
     fade_s = settings.get("FADE_DURATION_S")
 
-    snap_radius_s = settings.get("ENERGY_SNAP_RADIUS_S")
+    ctx = _make_boundary_ctx(
+        audio, sr, pad_s, settings.get("ENERGY_SNAP_RADIUS_S"), settings.get("BOUNDARY_EXTEND_MAX_S"),
+    )
+    placed = _place_boundaries(ctx, words, ranges)
 
     entries = []
-    for idx, (start, end) in enumerate(clip_bounds):
-        start = _snap_to_energy_minimum(audio, sr, start, snap_radius_s)
-        end = _snap_to_energy_minimum(audio, sr, end, snap_radius_s)
+    for idx, ((a, b), (start, end, mode_s, mode_e)) in enumerate(zip(ranges, placed)):
         start_sample = max(0, int(start * sr))
         end_sample = min(len(audio), int(end * sr))
         clip_audio = audio[start_sample:end_sample]
@@ -653,7 +795,13 @@ def process_file(processed_path: Path, device: str = "cuda", language: str = WHI
         clip_path = SEGMENTS_DIR / clip_filename
         sf.write(str(clip_path), clip_audio, sr, subtype="PCM_16")
 
-        text = _text_for_range(words, start, end)
+        # Text exakt aus den Wörtern des Bereichs (nicht per Zeitfenster-Toleranz)
+        text = " ".join(w["text"].strip() for w in words[a:b + 1]).strip()
+
+        # Diagnose: rohe Wortzeiten vs. tatsächlicher Schnitt (hilft bei der
+        # Ursachensuche, falls ein Clip trotzdem falsch geschnitten wurde)
+        print(f"[segment] {clip_id}: Wörter {words[a]['start']:.2f}-{words[b]['end']:.2f}s -> "
+              f"Schnitt {start:.2f}-{end:.2f}s (Start: {mode_s}, Ende: {mode_e})")
 
         entries.append(ClipEntry(
             id=clip_id,

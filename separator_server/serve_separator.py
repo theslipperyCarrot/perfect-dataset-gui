@@ -14,7 +14,7 @@ hundert MB, je nach Modell) und danach in model_file_dir zwischengespeichert
 -> erster Aufruf pro Modell braucht Internet und dauert entsprechend länger.
 
 Start: uvicorn serve_separator:app --port 8052
-(siehe start.sh im Projekt-Wurzelverzeichnis für den kombinierten Start)
+(siehe START.sh im Projekt-Wurzelverzeichnis für den kombinierten Start)
 """
 import gc
 import shutil

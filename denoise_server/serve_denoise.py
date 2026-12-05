@@ -6,7 +6,7 @@ braucht zwingend numpy<2.0, was mit modernen whisperx/ctranslate2-Versionen
 (numpy>=2.0) im Hauptprojekt nicht in derselben Umgebung koexistieren kann.
 
 Start: uvicorn serve_denoise:app --port 8051
-(siehe start.sh im Projekt-Wurzelverzeichnis für den kombinierten Start)
+(siehe START.sh im Projekt-Wurzelverzeichnis für den kombinierten Start)
 """
 import gc
 import sys

@@ -20,7 +20,7 @@ from pathlib import Path
 # Semantisch: <1.0.0 solange kein vollständiger Echtdurchlauf (alle 5 Tabs,
 # echtes Audio) bestätigt wurde. Wird in Snapshot-Namen mit eingebettet,
 # siehe modules/snapshot.py, und im GUI-Header angezeigt.
-PROJECT_VERSION = "0.23.3"
+PROJECT_VERSION = "0.24.0"
 
 # --- Verzeichnisstruktur ---
 BASE_DIR = Path(__file__).resolve().parent
@@ -91,21 +91,32 @@ MIN_SILENCE_GAP_S = 0.3
 SILERO_VAD_THRESHOLD = 0.5  # Sprach-Wahrscheinlichkeit, ab der als Sprache gewertet wird
 
 # whisperX-Wortausrichtung ist am Rand nicht perfekt (Wortanfang/-ende kann
-# leicht daneben liegen) — jeder Clip bekommt deshalb vor dem ersten und nach
-# dem letzten Wort etwas Vorlauf/Nachlauf dazu, geclippt an den Nachbar-Clip
-# (nie Überlappung, kein doppeltes Audiomaterial). Schutz gegen das
-# "fehlendes erstes Wort"-Problem, falls der gemeldete Wort-Timestamp zu spät
-# ansetzt. Siehe _pad_clip_boundaries().
+# um zehn bis hundert Millisekunden daneben liegen). Seit 0.24.0 werden die
+# Schnittzeiten deshalb anhand des Audiosignals bestimmt, siehe
+# _place_boundaries() in modules/segment_and_transcribe.py:
+#  * Grenzen Wörter zweier Clips (fast) direkt aneinander (Lücke < 2 ×
+#    Polster), gibt es EINEN gemeinsamen Schnittpunkt an der leisesten Stelle
+#    der Wortnaht (kein Überlappen, keine Nachbarwort-Fragmente).
+#  * Liegt eine echte Pause dazwischen (oder am Datei-Rand), bekommt jeder
+#    Clip dieses Polster, auf die halbe Lücke begrenzt.
 WORD_BOUNDARY_PAD_S = 0.08
 
-# Zusätzlich zum Wortrand-Polster: jede Clip-Grenze (nach dem Polster) wird
-# in einem kleinen Radius auf den Punkt der geringsten lokalen Energie im
-# tatsächlichen Audiosignal "gesnappt" — korrigiert Millisekunden-
-# Ungenauigkeit in whisperX' Wort-Zeitstempeln, die auch mit mehr Kontext
-# (Kontrollschleife) bestehen bleibt, weil sie nicht an fehlendem Kontext
-# liegt, sondern an der Ausrichtung selbst. 0 deaktiviert das Snapping.
-# Siehe _snap_to_energy_minimum().
+# Suchradius um die Wortnaht für den gemeinsamen Schnittpunkt (leisester
+# Punkt im Signal, begrenzt auf ein halbes Wort pro Seite). 0 = exakt in der
+# Mitte der Naht schneiden, ohne im Signal zu suchen.
 ENERGY_SNAP_RADIUS_S = 0.06
+
+# Liegt ein Schnitt an einer Pause/dem Datei-Rand trotz Polster noch mitten
+# in Sprache (whisperX-Zeitmarke zu spät bzw. zu früh), wird er bis zur
+# ersten stillen Stelle verschoben — höchstens so weit. 0 = abgeschaltet.
+BOUNDARY_EXTEND_MAX_S = 0.15
+
+# Ein Komma trennt Clips nur, wenn danach mindestens diese Pause folgt.
+# Beim schnellen Vorlesen wird an Kommas oft gar nicht pausiert; ein Schnitt
+# dort zerlegt Sätze unnötig. Muss ein Satz wegen der Maximallänge trotzdem
+# geteilt werden, wird weiterhin an einem Komma geschnitten. 0 = wie vor
+# 0.24.0 (jedes Komma trennt, sobald die Mindestlänge erreicht ist).
+COMMA_SPLIT_MIN_GAP_S = 0.15
 
 # --- Clip-Nachbearbeitung ---
 SILENCE_TRIM_TOP_DB = 35     # librosa.effects.trim: alles leiser als (max_dB - top_db) wird an den Rändern abgeschnitten
@@ -116,8 +127,8 @@ SILENCE_TRIM_TOP_DB = 35     # librosa.effects.trim: alles leiser als (max_dB - 
 # weil WORD_BOUNDARY_PAD_S oben bereits gezielt Sicherheitsabstand vor dem
 # ersten/nach dem letzten Wort schafft — der Trim muss nur noch das kleine
 # bisschen Polster glätten, nicht mehr potenziell echten Wortinhalt retten.
-SILENCE_TRIM_MAX_S = 0.06
-FADE_DURATION_S = 0.1        # Fade-in/-out an jedem Clip-Rand, gegen Klick-/Atem-Reste
+SILENCE_TRIM_MAX_S = 0.0   # seit 0.24.0 aus: die Grenzen kommen aus der Audio-Analyse, der Trim schnitt leise Wortanfänge an
+FADE_DURATION_S = 0.03       # Cosinus-Fade-in/-out an jedem Clip-Rand (seit 0.24.0 kurz: bei pausenlosen Schnitten würde ein 100-ms-Fade das erste/letzte Wort abdunkeln)
 
 # --- Transkription ---
 WHISPERX_MODEL = "large-v3"
