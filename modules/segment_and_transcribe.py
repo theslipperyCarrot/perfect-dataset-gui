@@ -60,6 +60,7 @@ class ClipEntry:
     id: str = field(default="")
     asr_confidence: float = None  # Round-Trip-Score (0-1, 1=perfekte Übereinstimmung) — siehe modules/roundtrip_check.py; None = noch nicht geprüft
     nisqa_mos: float = None       # NISQA Mean-Opinion-Score (1-5), None = noch nicht bewertet
+    asr_text: str = None          # Text, den die unabhängige Round-Trip-Neu-Transkription gehört hat (Vorschlag für das Transkript in Tab 4); None = noch nicht geprüft
 
 
 # ---------------------------------------------------------------------

@@ -375,6 +375,33 @@ def handle_review_load_pending(pending_clip_filename):
     return str(SEGMENTS_DIR / pending_clip_filename), pending_clip_filename
 
 
+def handle_show_asr_suggestion(clip_filename, entries):
+    """Zeigt zum ausgewählten Clip den Text, den die Round-Trip-Neu-
+    Transkription gehört hat (0.24.3). Per .then() hinter dem Clip-Laden:
+    braucht keine Klickdaten, liest nur den State des gewählten Clips."""
+    if not clip_filename:
+        return ""
+    for e in entries:
+        if e.clip_filename == clip_filename:
+            if e.asr_text is None:
+                return t(DEFAULT_LANG, "asr_suggestion_none")
+            return e.asr_text
+    return ""
+
+
+def handle_apply_asr_suggestion(clip_filename, entries, table_data):
+    """Übernimmt den Round-Trip-Text des gewählten Clips in die Transkript-
+    Zelle der Tabelle. Bewusst NUR in die Tabelle (wie eine manuelle
+    Bearbeitung) — gespeichert wird erst mit 'Änderungen speichern', und
+    andere, noch ungespeicherte Änderungen in der Tabelle bleiben erhalten."""
+    idx = next((i for i, e in enumerate(entries) if e.clip_filename == clip_filename), None) if clip_filename else None
+    if idx is None or idx >= len(table_data) or not (entries[idx].asr_text or "").strip():
+        return t(DEFAULT_LANG, "asr_apply_none"), table_data
+    rows = [list(r) for r in table_data]
+    rows[idx][2] = entries[idx].asr_text.strip()
+    return t(DEFAULT_LANG, "asr_apply_done", nr=idx + 1), rows
+
+
 def handle_trim_apply(audio_value, clip_filename, entries):
     """Speichert das im Player getrimmte Audio als neue Version der Clip-
     Datei. audio_value kommt vom gr.Audio mit type='numpy': (samplerate,
@@ -812,6 +839,12 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                 trim_apply_btn = gr.Button(t(DEFAULT_LANG, "trim_apply_btn"), size="sm")
                 reg(trim_apply_btn, "value", "trim_apply_btn")
                 trim_status = gr.Markdown("")
+            asr_suggestion_box = gr.Textbox(
+                label=t(DEFAULT_LANG, "asr_suggestion_label"), lines=2, interactive=False,
+            )
+            reg(asr_suggestion_box, "label", "asr_suggestion_label")
+            asr_apply_btn = gr.Button(t(DEFAULT_LANG, "asr_apply_btn"), size="sm")
+            reg(asr_apply_btn, "value", "asr_apply_btn")
             review_table = gr.Dataframe(
                 headers=[
                     t(DEFAULT_LANG, "review_col_nr"), t(DEFAULT_LANG, "review_col_source"),
@@ -860,6 +893,15 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                 # klebenden Trimm-Grenzen beim Clip-Wechsel).
                 fn=handle_review_load_pending, inputs=[pending_clip_filename],
                 outputs=[review_audio_player, selected_clip_filename],
+            ).then(
+                # Schritt 3 — Round-Trip-Text des gewählten Clips anzeigen
+                # (braucht ebenfalls keine Klickdaten).
+                fn=handle_show_asr_suggestion, inputs=[selected_clip_filename, review_entries],
+                outputs=[asr_suggestion_box],
+            )
+            asr_apply_btn.click(
+                fn=handle_apply_asr_suggestion, inputs=[selected_clip_filename, review_entries, review_table],
+                outputs=[review_status, review_table],
             )
             trim_apply_btn.click(
                 fn=handle_trim_apply, inputs=[review_audio_player, selected_clip_filename, review_entries],

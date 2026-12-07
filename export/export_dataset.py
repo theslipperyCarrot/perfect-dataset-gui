@@ -84,9 +84,26 @@ def _approved_entries() -> list[ClipEntry]:
     return load_manifest()
 
 
+def _export_names(entries: list[ClipEntry]) -> dict:
+    """Dateiname (ohne .wav) je Clip im Export: <Quelldatei>_<Nr>, wobei Nr die
+    1-basierte Position in der Clip-Liste ist — dieselbe Zahl wie in der Spalte
+    '#' der Review-Tabelle (vorher: interne Clip-ID, die bei 000 anfängt)."""
+    return {e.id: f"{Path(e.source_file).stem}_{pos:03d}" for pos, e in enumerate(entries, start=1)}
+
+
+def _clear_wavs(directory: Path):
+    """Entfernt alte .wav-Dateien eines früheren Exports, damit dort keine
+    veralteten oder (nach Umbenennung) doppelten Clips liegen bleiben."""
+    if directory.exists():
+        for f in directory.glob("*.wav"):
+            f.unlink()
+
+
 def export_xtts(entries: list[ClipEntry]) -> tuple[int, int, list[str]]:
     """Gibt (exportiert, ohne_text_übersprungen, fehler) zurück."""
     XTTS_WAVS_DIR.mkdir(parents=True, exist_ok=True)
+    _clear_wavs(XTTS_WAVS_DIR)
+    names = _export_names(entries)
     target_sr = EXPORT_SAMPLE_RATES["xtts"]
 
     rows = []
@@ -97,12 +114,12 @@ def export_xtts(entries: list[ClipEntry]) -> tuple[int, int, list[str]]:
             skipped += 1
             continue
         source_path = SEGMENTS_DIR / e.clip_filename
-        target_path = XTTS_WAVS_DIR / f"{e.id}.wav"
+        target_path = XTTS_WAVS_DIR / f"{names[e.id]}.wav"
         try:
             _resample_and_write(source_path, target_path, target_sr)
-            rows.append([e.id, e.text.strip(), e.text.strip()])
+            rows.append([names[e.id], e.text.strip(), e.text.strip()])
         except Exception as ex:
-            errors.append(f"{e.id}: {ex}")
+            errors.append(f"{names[e.id]}: {ex}")
 
     metadata_path = XTTS_DIR / LJSPEECH_METADATA_FILENAME
     with open(metadata_path, "w", encoding="utf-8", newline="") as fh:
@@ -114,18 +131,20 @@ def export_xtts(entries: list[ClipEntry]) -> tuple[int, int, list[str]]:
 
 def export_rvc(entries: list[ClipEntry]) -> tuple[int, list[str]]:
     RVC_WAVS_DIR.mkdir(parents=True, exist_ok=True)
+    _clear_wavs(RVC_WAVS_DIR)
+    names = _export_names(entries)
     target_sr = EXPORT_SAMPLE_RATES["rvc"]
 
     count = 0
     errors = []
     for e in entries:
         source_path = SEGMENTS_DIR / e.clip_filename
-        target_path = RVC_WAVS_DIR / f"{e.id}.wav"
+        target_path = RVC_WAVS_DIR / f"{names[e.id]}.wav"
         try:
             _resample_and_write(source_path, target_path, target_sr)
             count += 1
         except Exception as ex:
-            errors.append(f"{e.id}: {ex}")
+            errors.append(f"{names[e.id]}: {ex}")
 
     return count, errors
 

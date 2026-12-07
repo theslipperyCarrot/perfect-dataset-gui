@@ -23,7 +23,7 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 from config import SEGMENTS_DIR, PROCESSED_DIR, WHISPERX_LANGUAGE
 from modules import settings
 from modules.segment_and_transcribe import load_manifest, save_manifest, reclip_entry, extract_clip_audio
-from modules.roundtrip_check import score_clip
+from modules.roundtrip_check import transcribe_and_score
 
 import soundfile as sf
 
@@ -61,7 +61,7 @@ def reclip_all(device: str = "cuda", language: str = WHISPERX_LANGUAGE, progress
         original_bytes = clip_path.read_bytes()
         original_start, original_end, original_duration = entry.start_s, entry.end_s, entry.duration_s
 
-        best_result = None  # (score, audio, sr, new_start, new_end)
+        best_result = None  # (score, audio, sr, new_start, new_end, asr_text)
         for attempt in range(1, max_attempts + 1):
             window_margin = margin * attempt
             ok, new_start, new_end, _wer = reclip_entry(
@@ -77,7 +77,7 @@ def reclip_all(device: str = "cuda", language: str = WHISPERX_LANGUAGE, progress
             tmp_path = SEGMENTS_DIR / f"_reclip_candidate_{entry.id}.wav"
             try:
                 sf.write(str(tmp_path), candidate_audio, sr, subtype="PCM_16")
-                candidate_score = score_clip(tmp_path, entry.text, language=language)
+                candidate_score, candidate_text = transcribe_and_score(tmp_path, entry.text, language=language)
             finally:
                 tmp_path.unlink(missing_ok=True)
 
@@ -85,17 +85,18 @@ def reclip_all(device: str = "cuda", language: str = WHISPERX_LANGUAGE, progress
                   f"Score vorher {original_score:.2f} -> Kandidat "
                   f"{'n/a' if candidate_score is None else f'{candidate_score:.2f}'}", flush=True)
             if candidate_score is not None and (best_result is None or candidate_score > best_result[0]):
-                best_result = (candidate_score, candidate_audio, sr, new_start, new_end)
+                best_result = (candidate_score, candidate_audio, sr, new_start, new_end, candidate_text)
             if best_result is not None and best_result[0] >= threshold:
                 break  # gut genug -> weitere (teurere) Versuche mit größerem Fenster sparen
 
         if best_result is not None and best_result[0] > original_score:
-            score, audio, sr, new_start, new_end = best_result
+            score, audio, sr, new_start, new_end, new_text = best_result
             sf.write(str(clip_path), audio, sr, subtype="PCM_16")
             entry.start_s = round(new_start, 3)
             entry.end_s = round(new_end, 3)
             entry.duration_s = round(len(audio) / sr, 3)
             entry.asr_confidence = score
+            entry.asr_text = new_text
             if score >= threshold:
                 improved += 1
             else:

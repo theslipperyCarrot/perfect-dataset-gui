@@ -39,7 +39,12 @@ def _load_model():
 
 
 def score_clip(clip_path: Path, expected_text: str, language: str = WHISPERX_LANGUAGE) -> float:
-    """Gibt einen Score 0-1 zurück (1 = perfekte Übereinstimmung), oder None
+    """Nur der Score von transcribe_and_score() (Kompatibilität)."""
+    return transcribe_and_score(clip_path, expected_text, language)[0]
+
+
+def transcribe_and_score(clip_path: Path, expected_text: str, language: str = WHISPERX_LANGUAGE) -> tuple:
+    """Gibt (score, asr_text) zurück. score: 0-1 (1 = perfekte Übereinstimmung) (1 = perfekte Übereinstimmung), oder None
     bei Fehler (Datei fehlt, Transkription schlägt fehl).
 
     Zusätzlich zum WER-basierten Gesamtscore ein härterer, gezielter Check
@@ -50,7 +55,7 @@ def score_clip(clip_path: Path, expected_text: str, language: str = WHISPERX_LAN
     fehlendes "Die" am Anfang, WER-Score allein 0.93, deutlich zu hoch). Bei
     einem Rand-Wort-Mismatch wird der Score deshalb zusätzlich gedeckelt."""
     if not clip_path.exists():
-        return None
+        return None, None
     try:
         model = _load_model()
         # beam_size=1 wäre reine Greedy-Dekodierung — bekannt dafür, bei
@@ -90,10 +95,10 @@ def score_clip(clip_path: Path, expected_text: str, language: str = WHISPERX_LAN
             # danebenliegt (Eigennamen, Zahlen).
             print(f"[roundtrip] {clip_path.stem}: Score {score:.2f} | Text: {expected_text!r} | "
                   f"ASR: {roundtrip_text!r}", flush=True)
-        return score
+        return score, roundtrip_text
     except Exception as e:
         print(f"[roundtrip] Fehler bei {clip_path.name}: {e}")
-        return None
+        return None, None
 
 
 def score_all(progress_cb=None) -> tuple[int, int]:
@@ -104,9 +109,10 @@ def score_all(progress_cb=None) -> tuple[int, int]:
     scored, failed = 0, 0
     total = len(entries)
     for i, e in enumerate(entries, start=1):
-        score = score_clip(SEGMENTS_DIR / e.clip_filename, e.text)
+        score, asr_text = transcribe_and_score(SEGMENTS_DIR / e.clip_filename, e.text)
         if score is not None:
             e.asr_confidence = score
+            e.asr_text = asr_text
             scored += 1
         else:
             failed += 1
