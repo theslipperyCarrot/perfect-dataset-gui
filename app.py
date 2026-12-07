@@ -35,6 +35,9 @@ from config import (
     SUPPORTED_TRANSCRIPTION_LANGUAGES, WHISPERX_LANGUAGE,
 )
 from i18n import t
+from modules import pdg_log
+
+pdg_log.install()  # Konsolenausgabe zusätzlich in logs/pdg_JJJJ-MM-TT.log
 
 AUDIO_EXTENSIONS = {".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac", ".wma", ".opus"}
 DEFAULT_LANG = "de"
@@ -487,6 +490,14 @@ def handle_roundtrip_check(progress=gr.Progress()):
     return entries, _review_table_rows(entries), msg
 
 
+def handle_roundtrip_check_tab3(progress=gr.Progress()):
+    """Round-Trip-Check ausgelöst aus Tab 3: gleicher Ablauf wie in Tab 4, das
+    Ergebnis erscheint aber zusätzlich direkt in der Review-Tabelle von Tab 4
+    (kein 'Neu laden' mehr nötig); die Statuszeile geht ins Tab-3-Log."""
+    entries, rows, msg = handle_roundtrip_check(progress)
+    return msg, entries, rows
+
+
 RECLIP_WORKER_PATH = Path(__file__).resolve().parent / "modules" / "reclip.py"
 
 
@@ -758,9 +769,11 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
             reg(device_choice, "label", "device_choice_label")
             segment_btn = gr.Button(t(DEFAULT_LANG, "segment_btn"), variant="primary")
             reg(segment_btn, "value", "segment_btn")
+            roundtrip_tab3_btn = gr.Button(t(DEFAULT_LANG, "roundtrip_tab3_btn"))
+            reg(roundtrip_tab3_btn, "value", "roundtrip_tab3_btn")
             segment_log = gr.Textbox(label=t(DEFAULT_LANG, "log_label"), lines=4, interactive=False)
             reg(segment_log, "label", "log_label")
-            segment_btn.click(
+            segment_event = segment_btn.click(
                 fn=handle_segment_and_transcribe, inputs=[device_choice, input_language_dropdown],
                 outputs=[segment_log],
             )
@@ -821,6 +834,13 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
             )
             reclip_btn.click(
                 fn=handle_reclip, inputs=[], outputs=[review_entries, review_table, review_status],
+            )
+            # Tab-3-Schaltflächen wirken direkt auf die Review-Tabelle von Tab 4:
+            # nach dem Segmentieren wird sie automatisch geladen, der Round-Trip-
+            # Check aus Tab 3 aktualisiert sie ebenfalls (kein 'Neu laden' nötig).
+            segment_event.then(fn=handle_review_refresh, inputs=[], outputs=[review_entries, review_table])
+            roundtrip_tab3_btn.click(
+                fn=handle_roundtrip_check_tab3, inputs=[], outputs=[segment_log, review_entries, review_table],
             )
             review_save_btn.click(
                 fn=handle_review_save, inputs=[review_table, review_entries],

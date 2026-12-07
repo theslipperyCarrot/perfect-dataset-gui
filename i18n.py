@@ -82,8 +82,10 @@ STRINGS = {
             "eingerastet, damit keine Wörter abgeschnitten werden. "
             "Verarbeitet alle Dateien aus `data/processed`. Im Anschluss werden "
             "automatisch alle Clips per NISQA bewertet (kein separater Klick in "
-            "Tab 4 mehr nötig). Die erzeugten Clips siehst und bearbeitest du im "
-            "**Review-Tab**."
+            "Tab 4 mehr nötig); die Review-Tabelle wird danach automatisch geladen. "
+            "**Round-Trip prüfen** startet die Round-Trip-Prüfung direkt von hier "
+            "und lädt das Ergebnis ebenfalls in den **Review-Tab**, in dem du die Clips "
+            "siehst und bearbeitest."
         ),
         "device_choice_label": "Gerät für whisperX/VAD",
         "segment_btn": "Segmentieren & Transkribieren",
@@ -96,7 +98,7 @@ STRINGS = {
             "dann **✂️ Zuschnitt übernehmen** klicken, um die Clip-Grenzen "
             "direkt zu korrigieren. "
             "**NISQA bewerten** ruft den separaten NISQA-Server auf "
-            "(MOS 1-5, rot bei < {nisqa_threshold}). **Round-Trip prüfen** "
+            "(MOS 1-5, rot bei < {nisqa_threshold}). **Alle Clips neu bewerten (Round-Trip)** "
             "transkribiert jeden Clip unabhängig neu und vergleicht das "
             "Ergebnis mit dem zugewiesenen Text (0-1, rot bei < {asr_threshold}) "
             "— deckt zuverlässiger als ein reiner Konfidenzwert auf, wenn ein "
@@ -112,7 +114,8 @@ STRINGS = {
         ),
         "review_refresh_btn": "🔄 Neu laden",
         "nisqa_score_btn": "🎯 Alle Clips neu bewerten (NISQA)",
-        "roundtrip_btn": "🔁 Round-Trip prüfen",
+        "roundtrip_btn": "🔁 Alle Clips neu bewerten (Round-Trip)",
+        "roundtrip_tab3_btn": "Round-Trip prüfen",
         "reclip_btn": "🔧 Mangelhafte Clips automatisch neu schneiden",
         "review_save_btn": "💾 Änderungen speichern",
         "trim_apply_btn": "✂️ Zuschnitt übernehmen",
@@ -294,8 +297,10 @@ STRINGS = {
             "boundaries so no words get cut off. "
             "Processes all files from `data/processed`. Afterwards all clips "
             "are automatically scored with NISQA (no separate click in Tab 4 "
-            "needed anymore). You can see and edit the resulting clips in the "
-            "**Review tab**."
+            "needed anymore); the review table is then loaded automatically. "
+            "**Round-trip check** starts the round-trip check right from here "
+            "and loads the result into the **Review tab** as well, where you "
+            "see and edit the clips."
         ),
         "device_choice_label": "Device for whisperX/VAD",
         "segment_btn": "Segment & Transcribe",
@@ -307,7 +312,7 @@ STRINGS = {
             "trim handles at the edges of the waveform, confirm, then click "
             "**✂️ Apply trim** to correct the clip boundaries directly. "
             "**Score with NISQA** calls the separate NISQA server "
-            "(MOS 1-5, red below {nisqa_threshold}). **Round-trip check** "
+            "(MOS 1-5, red below {nisqa_threshold}). **Re-score all clips (round-trip)** "
             "re-transcribes each clip independently and compares the result "
             "to the assigned text (0-1, red below {asr_threshold}) — more "
             "reliably catches a neighboring word or pause that slipped into "
@@ -322,7 +327,8 @@ STRINGS = {
         ),
         "review_refresh_btn": "🔄 Reload",
         "nisqa_score_btn": "🎯 Re-score all clips (NISQA)",
-        "roundtrip_btn": "🔁 Round-trip check",
+        "roundtrip_btn": "🔁 Re-score all clips (round-trip)",
+        "roundtrip_tab3_btn": "Round-trip check",
         "reclip_btn": "🔧 Auto-recut deficient clips",
         "review_save_btn": "💾 Save changes",
         "trim_apply_btn": "✂️ Apply trim",

@@ -852,6 +852,8 @@ def process_all(
     Rückgabe: (entries, skipped_filenames) — skipped_filenames listet Dateien,
     die wegen eines Fehlers übersprungen wurden (leer im Normalfall).
     """
+    from modules import pdg_log
+    print(pdg_log.settings_line("segmentation"), flush=True)
     processed_files = sorted(PROCESSED_DIR.glob("*.wav"))
     all_entries: list[ClipEntry] = []
     skipped: list[str] = []

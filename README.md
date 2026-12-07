@@ -94,6 +94,8 @@ Demucs — the UVR option just isn't available until you install it.
 bash START.sh
 ```
 
+Everything printed to the console is also written to `logs/pdg_YYYY-MM-DD.log` (kept for 14 days, not part of the repo) — please attach the relevant lines when reporting a problem.
+
 Starts all servers (NISQA + Denoise in the background, then the main GUI)
 and opens the GUI at `http://127.0.0.1:7860`. On error, the terminal window
 stays open (even when started via double-click) so the message stays
@@ -236,6 +238,8 @@ mit Demucs — die UVR-Option ist dann einfach nicht wählbar, bis installiert.
 ```
 bash START.sh
 ```
+
+Alles, was in der Konsole ausgegeben wird, steht zusätzlich in `logs/pdg_JJJJ-MM-TT.log` (14 Tage aufbewahrt, nicht Teil des Repos) — bei Problemen bitte die passenden Zeilen mitschicken.
 
 Startet alle Server (NISQA + Denoise im Hintergrund, dann die Haupt-GUI) und
 öffnet die GUI unter `http://127.0.0.1:7860`. Bei einem Fehler bleibt das

@@ -34,6 +34,8 @@ def reclip_all(device: str = "cuda", language: str = WHISPERX_LANGUAGE, progress
     Prinzip wie Tab 3 seit 0.17.1).
 
     Gibt (verbessert, weiterhin_mangelhaft, uebersprungen) zurück."""
+    from modules import pdg_log
+    print(pdg_log.settings_line("segmentation"), flush=True)
     entries = load_manifest()
     threshold = settings.get("ASR_CONFIDENCE_RED_THRESHOLD")
     margin = settings.get("RECLIP_MARGIN_S")

@@ -8,6 +8,7 @@ separator_server/.venv/
 data/
 snapshots/
 settings.json
+logs/
 
 # Python
 __pycache__/

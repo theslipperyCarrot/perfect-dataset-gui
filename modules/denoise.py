@@ -26,6 +26,15 @@ def denoise_file(input_path: Path, output_path: Path, timeout: float = 120.0) ->
     """Entfernt Restrauschen aus input_path und schreibt nach output_path.
     Bei nicht erreichbarem Denoise-Server wird die Eingabedatei unverändert
     nach output_path kopiert (Pipeline läuft weiter, nur ohne Denoising)."""
+    # Timeout wächst mit der Audiolänge (0.24.1) — ein fester Wert würde bei
+    # langen Aufnahmen abbrechen und still auf das unbearbeitete Audio
+    # zurückfallen.
+    try:
+        import soundfile as sf
+        duration_s = float(sf.info(str(input_path)).duration)
+    except Exception:
+        duration_s = 0.0
+    timeout = max(timeout, 2.0 * duration_s + 60.0)
     try:
         with open(input_path, "rb") as fh:
             resp = requests.post(DENOISE_SERVER_URL, files={"file": fh}, timeout=timeout)

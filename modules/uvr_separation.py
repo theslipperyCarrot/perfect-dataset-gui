@@ -49,6 +49,10 @@ def _separate_all(raw_path: Path, timeout: float = 600.0) -> tuple:
     skip_fraction = 1.0 - (sum(e - s for s, e in regions) / total_samples if total_samples else 0.0)
     active_only = build_active_only_buffer(mono, regions)
 
+    # Timeout wächst mit der Länge des tatsächlich gesendeten (aktiven) Audios
+    # (0.24.1): ein fester Wert bricht bei langen Aufnahmen ab.
+    timeout = max(timeout, 3.0 * (len(active_only) / orig_sr) + 300.0)
+
     buf = io.BytesIO()
     sf.write(buf, active_only, orig_sr, format="WAV", subtype="PCM_16")
     buf.seek(0)
