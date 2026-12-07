@@ -314,9 +314,12 @@ class _BoundaryCtx:
     snap_radius_s: float
     extend_max_s: float
     total_s: float
+    junction_lead_s: float = 0.0
+    notes: list = field(default_factory=list)
 
 
-def _make_boundary_ctx(audio: np.ndarray, sr: int, pad_s: float, snap_radius_s: float, extend_max_s: float) -> _BoundaryCtx:
+def _make_boundary_ctx(audio: np.ndarray, sr: int, pad_s: float, snap_radius_s: float, extend_max_s: float,
+                       junction_lead_s: float = 0.0) -> _BoundaryCtx:
     audio = np.asarray(audio, dtype=np.float32)
     if audio.ndim > 1:
         audio = audio.mean(axis=1)
@@ -333,7 +336,7 @@ def _make_boundary_ctx(audio: np.ndarray, sr: int, pad_s: float, snap_radius_s: 
     return _BoundaryCtx(
         audio=audio, sr=sr, env_db=env_db, hop_t=hop / sr, thr_db=thr_db,
         pad_s=pad_s, snap_radius_s=snap_radius_s, extend_max_s=extend_max_s,
-        total_s=len(audio) / sr,
+        total_s=len(audio) / sr, junction_lead_s=junction_lead_s,
     )
 
 
@@ -384,26 +387,35 @@ def _extend_while_speech(ctx: _BoundaryCtx, t: float, direction: int, limit_t: f
 
 
 def _shared_cut(ctx: _BoundaryCtx, l_end: float, l_dur: float, r_start: float, r_dur: float) -> float:
-    """Gemeinsamer Schnittpunkt an einer (fast) pausenlosen Wortnaht."""
-    center = (l_end + r_start) / 2.0
+    """Gemeinsamer Schnittpunkt an einer (fast) pausenlosen Wortnaht.
+
+    Seit 0.24.2 wird NUR VOR dem gemeldeten Anfang des Folgeworts gesucht
+    (minus junction_lead_s): whisperX meldet Wortanfänge an solchen Nähten
+    systematisch zu spät, und ein Energie-Minimum INNERHALB des Folgeworts
+    (z.B. der Verschlusslaut in "hat") wurde in 0.24.1 fälschlich als
+    Wortgrenze genommen ("ha|t")."""
+    hi = r_start - ctx.junction_lead_s
     if ctx.snap_radius_s <= 0:
-        return _nearest_zero_crossing(ctx, center)
+        return _nearest_zero_crossing(ctx, min((l_end + r_start) / 2.0, hi))
 
     r = ctx.snap_radius_s
-    lo = max(min(l_end, r_start) - r, l_end - 0.5 * max(l_dur, _MIN_WORD_DUR_S))
-    hi = min(max(l_end, r_start) + r, r_start + 0.5 * max(r_dur, _MIN_WORD_DUR_S))
+    lo = max(min(l_end, hi) - r, l_end - 0.5 * max(l_dur, _MIN_WORD_DUR_S))
     if hi <= lo:
-        return _nearest_zero_crossing(ctx, center)
+        return _nearest_zero_crossing(ctx, (hi + lo) / 2.0)
 
     i_lo, i_hi = _t2i(ctx, lo), _t2i(ctx, hi)
     if i_hi <= i_lo:
-        return _nearest_zero_crossing(ctx, center)
+        return _nearest_zero_crossing(ctx, (hi + lo) / 2.0)
     idxs = np.arange(i_lo, i_hi + 1)
     times = idxs * ctx.hop_t
-    # leichte Bevorzugung der Mitte, damit das Minimum nicht ohne Grund wandert
+    center = (lo + hi) / 2.0
+    # leichte Bevorzugung der Fenstermitte, damit das Minimum nicht ohne Grund wandert
     cost = ctx.env_db[idxs] + 4.0 * np.abs(times - center) / max(r, 0.01)
     c = float(times[int(np.argmin(cost))])
-    return _nearest_zero_crossing(ctx, c)
+    c = _nearest_zero_crossing(ctx, c)
+    ctx.notes.append(f"Naht: Wortende {l_end:.3f} / gemeldeter Anfang Folgewort {r_start:.3f} "
+                     f"-> Suchfenster {lo:.3f}-{hi:.3f}, Schnitt {c:.3f}")
+    return c
 
 
 def _resolve_boundary(ctx: _BoundaryCtx, left, right, adjacent: bool = True):
@@ -686,6 +698,7 @@ def reclip_entry(
         ctx = _make_boundary_ctx(
             window_audio, sr, pad_s,
             settings.get("ENERGY_SNAP_RADIUS_S"), settings.get("BOUNDARY_EXTEND_MAX_S"),
+            settings.get("JUNCTION_START_LEAD_S"),
         )
 
         def _w_start(idx):
@@ -780,8 +793,11 @@ def process_file(processed_path: Path, device: str = "cuda", language: str = WHI
 
     ctx = _make_boundary_ctx(
         audio, sr, pad_s, settings.get("ENERGY_SNAP_RADIUS_S"), settings.get("BOUNDARY_EXTEND_MAX_S"),
+        settings.get("JUNCTION_START_LEAD_S"),
     )
     placed = _place_boundaries(ctx, words, ranges)
+    for note in ctx.notes:
+        print(f"[segment] {note}")
 
     entries = []
     for idx, ((a, b), (start, end, mode_s, mode_e)) in enumerate(zip(ranges, placed)):

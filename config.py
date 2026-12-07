@@ -20,7 +20,7 @@ from pathlib import Path
 # Semantisch: <1.0.0 solange kein vollständiger Echtdurchlauf (alle 5 Tabs,
 # echtes Audio) bestätigt wurde. Wird in Snapshot-Namen mit eingebettet,
 # siehe modules/snapshot.py, und im GUI-Header angezeigt.
-PROJECT_VERSION = "0.24.1"
+PROJECT_VERSION = "0.24.2"
 
 # --- Verzeichnisstruktur ---
 BASE_DIR = Path(__file__).resolve().parent
@@ -83,7 +83,7 @@ SILENCE_SKIP_CROSSFADE_S = 0.03    # Crossfade an jeder Naht zwischen übersprun
 # --- VAD / Segmentierung ---
 # Zielwerte für Clip-Länge (Sekunden) — orientiert an XTTS/RVC-Trainingsempfehlungen
 MIN_CLIP_DURATION_S = 2.0
-MAX_CLIP_DURATION_S = 10.0
+MAX_CLIP_DURATION_S = 11.0   # seit 0.24.2 (vorher 10): XTTS-v2-Training verwirft Clips ab max_wav_length=255995 Samples (~11.6 s bei 22,05 kHz); 11 s + Polster bleibt knapp darunter und gibt dem Schnitt mehr Spielraum
 # Mindest-Stille (Sekunden) zwischen zwei Segmenten, um Atmer/Breath-Reste
 # nicht als eigenes Clip-Ende zu werten
 MIN_SILENCE_GAP_S = 0.3
@@ -117,6 +117,13 @@ BOUNDARY_EXTEND_MAX_S = 0.15
 # geteilt werden, wird weiterhin an einem Komma geschnitten. 0 = wie vor
 # 0.24.0 (jedes Komma trennt, sobald die Mindestlänge erreicht ist).
 COMMA_SPLIT_MIN_GAP_S = 0.15
+
+# whisperX meldet Wortanfänge an pausenlosen Wortnähten oft zu spät (Praxis-
+# test 0.24.0: Rest des Folgeworts hing am Ende des vorigen Clips, dem
+# nächsten fehlte der Anfang). Der gemeinsame Schnittpunkt wird deshalb nur
+# bis so viel VOR dem gemeldeten Anfang des Folgeworts gesucht. 0 = bis zum
+# gemeldeten Anfang (0.24.1 suchte sogar bis zu einem halben Wort DAHINTER).
+JUNCTION_START_LEAD_S = 0.05
 
 # --- Clip-Nachbearbeitung ---
 SILENCE_TRIM_TOP_DB = 35     # librosa.effects.trim: alles leiser als (max_dB - top_db) wird an den Rändern abgeschnitten

@@ -82,7 +82,15 @@ def score_clip(clip_path: Path, expected_text: str, language: str = WHISPERX_LAN
             if boundary_mismatch:
                 score = score * 0.5
 
-        return round(score, 3)
+        score = round(score, 3)
+        if score < 0.95:
+            # Diagnose (0.24.2): Referenztext und was die unabhängige
+            # Neu-Transkription tatsächlich gehört hat — daran sieht man, ob
+            # ein Rand-Wort fehlt/zusätzlich da ist oder die Erkennung selbst
+            # danebenliegt (Eigennamen, Zahlen).
+            print(f"[roundtrip] {clip_path.stem}: Score {score:.2f} | Text: {expected_text!r} | "
+                  f"ASR: {roundtrip_text!r}", flush=True)
+        return score
     except Exception as e:
         print(f"[roundtrip] Fehler bei {clip_path.name}: {e}")
         return None
