@@ -275,6 +275,20 @@ def finalize_vocals(
             np.asarray(vocals_audio, dtype=np.float32), orig_sr=sr, target_sr=target_sr,
         )
 
+    # Optional (BREATH_REDUCE_DB > 0): Atem & Pausen leise ziehen — NACH dem
+    # Resampling, damit Pausenerkennung und Absenkung auf dem Endformat laufen.
+    from modules import settings
+    atten_db = settings.get("BREATH_REDUCE_DB")
+    if atten_db > 0:
+        from modules.breath_reduce import reduce_pauses
+        vocals_audio, n_pauses, pause_s = reduce_pauses(
+            np.asarray(vocals_audio, dtype=np.float32), target_sr, atten_db,
+            pause_min_s=max(0.10, settings.get("PAUSE_MIN_S")),
+        )
+        if info:
+            info += "; "
+        info += f"{n_pauses} Pause(n) ({pause_s:.0f}s) um {atten_db:.0f} dB abgesenkt (Atem)"
+
     target_path = PROCESSED_DIR / f"{raw_path.stem}.wav"
     sf.write(str(target_path), vocals_audio, target_sr, subtype="PCM_16")
 

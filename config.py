@@ -20,7 +20,7 @@ from pathlib import Path
 # Semantisch: <1.0.0 solange kein vollständiger Echtdurchlauf (alle 5 Tabs,
 # echtes Audio) bestätigt wurde. Wird in Snapshot-Namen mit eingebettet,
 # siehe modules/snapshot.py, und im GUI-Header angezeigt.
-PROJECT_VERSION = "0.24.3"
+PROJECT_VERSION = "0.25.0"
 
 # --- Verzeichnisstruktur ---
 BASE_DIR = Path(__file__).resolve().parent
@@ -125,6 +125,20 @@ COMMA_SPLIT_MIN_GAP_S = 0.15
 # gemeldeten Anfang (0.24.1 suchte sogar bis zu einem halben Wort DAHINTER).
 JUNCTION_START_LEAD_S = 0.05
 
+# Mindestlänge (s), ab der ein Abschnitt unter der Sprachschwelle (p90 - 25 dB
+# der Pegelhüllkurve) als ECHTE Pause im Audio gilt. Clip-Grenzen werden seit
+# 0.25.0 bevorzugt dort gesetzt (whisperX-Lücken sind an Wortnähten um
+# 0.1-0.4 s verspätet und deshalb unzuverlässig). Kurze Einbrüche (z.B.
+# Verschlusslaute) bleiben darunter.
+PAUSE_MIN_S = 0.08
+
+# Wie weit (s) ein Clip-ANFANG höchstens nach vorn bis zum Ende der davor-
+# liegenden echten Pause gezogen wird. whisperX meldet Satzanfänge im Median
+# 0.09 s, im p90 0.26 s und bis zu 0.40 s zu spät ("Hallo": 0.28 s). Wird
+# innerhalb dieser Strecke keine echte Pause gefunden, bleibt der Anfang
+# unverändert. 0 = abgeschaltet.
+START_EXTEND_MAX_S = 0.45
+
 # --- Clip-Nachbearbeitung ---
 SILENCE_TRIM_TOP_DB = 35     # librosa.effects.trim: alles leiser als (max_dB - top_db) wird an den Rändern abgeschnitten
 # Obergrenze, wie viel der Rand-Trim pro Seite maximal wegschneiden darf.
@@ -219,3 +233,10 @@ RECLIP_MAX_ATTEMPTS = 2
 
 # --- Export ---
 LJSPEECH_METADATA_FILENAME = "metadata.csv"  # Format: wav_filename|transcription
+
+# --- Atem & Pausen dämpfen (Tab 2, seit 0.25.0) ---
+# Senkt jede erkannte Pause (siehe PAUSE_MIN_S, Sprachschwelle p90 - 25 dB)
+# nach Trennung/Denoise um so viele dB ab ("leise ziehen"): Atemzüge, die in
+# den Pausen liegen, werden unhörbar, Sprache und Zeitachse bleiben
+# unverändert. 0 = aus (Standard) — erst abhören, dann einschalten.
+BREATH_REDUCE_DB = 0.0

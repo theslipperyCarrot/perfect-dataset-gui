@@ -28,7 +28,8 @@ welcome.
    **Demucs** (`htdemucs_ft`, default, no extra install) or **UVR**
    (`audio-separator`, BS-Roformer model, often cleaner but needs its own
    server, see Installation below), with optional additional DeepFilterNet
-   denoising. Selectable: separate out music *or* discard sections containing
+   denoising and optional attenuation of breaths/pauses (setting
+   `BREATH_REDUCE_DB`, off by default). Selectable: separate out music *or* discard sections containing
    music entirely (higher dataset quality when separation is imperfect). A
    cheap level-based pre-check skips longer stretches of pure silence
    (intro/outro/pauses ≥2s) before the actual separation, without shifting
@@ -36,8 +37,9 @@ welcome.
 3. **Segmentation + Transcription** — Silero VAD detects speech segments,
    whisperX transcribes with word timestamps; clips are built from word
    boundaries, and the actual cut points are placed using the audio signal
-   (shared cut at the quietest spot between directly adjoining words,
-   padding at real pauses), with a short cosine fade at the edges.
+   (at real pauses detected in the audio itself, since whisperX word times are
+   often late; otherwise a shared cut at the quietest spot between directly
+   adjoining words), with a short cosine fade at the edges.
 4. **Review** — All clips in one editable table: correct the transcript
    directly, optional NISQA quality score + whisperX confidence (both
    highlighted red for poor values), delete individual clips.
@@ -172,7 +174,8 @@ sind ausdrücklich willkommen.
    per **Demucs** (`htdemucs_ft`, Standard, keine Zusatzinstallation) oder
    **UVR** (`audio-separator`, BS-Roformer-Modell, oft sauberer, braucht
    eigenen Server, siehe Installation unten), optional zusätzliches
-   DeepFilterNet-Denoising. Wählbar: Musik heraustrennen *oder* Abschnitte
+   DeepFilterNet-Denoising und optionaler Absenkung von Atem/Pausen (Einstellung
+   `BREATH_REDUCE_DB`, standardmäßig aus). Wählbar: Musik heraustrennen *oder* Abschnitte
    mit Musik komplett verwerfen (höhere Datensatz-Qualität bei unsauberer
    Trennung). Eine günstige Pegel-Vorprüfung überspringt längere Strecken
    reiner Stille (Intro/Outro/Pausen ≥2s) vor der eigentlichen Trennung,
@@ -180,8 +183,9 @@ sind ausdrücklich willkommen.
 3. **Segmentierung + Transkription** — Silero VAD erkennt Sprachabschnitte,
    whisperX transkribiert mit Wort-Timestamps; Clips werden aus Wortgrenzen
    gebaut, die tatsächlichen Schnittpunkte werden anhand des Audiosignals
-   gesetzt (gemeinsamer Schnitt an der leisesten Stelle zwischen direkt
-   aneinandergrenzenden Wörtern, Polster an echten Pausen), mit kurzem
+   gesetzt (an echten, im Audio selbst erkannten Pausen, weil die whisperX-Wortzeiten oft
+   verspätet sind; sonst gemeinsamer Schnitt an der leisesten Stelle zwischen
+   direkt aneinandergrenzenden Wörtern), mit kurzem
    Cosinus-Fade an den Rändern.
 4. **Review** — alle Clips in einer bearbeitbaren Tabelle: Transkript direkt
    korrigieren, optional NISQA-Qualitätsbewertung + whisperX-Konfidenz

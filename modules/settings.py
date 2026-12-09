@@ -42,6 +42,8 @@ SETTINGS_SPEC = {
     "BOUNDARY_EXTEND_MAX_S": (config.BOUNDARY_EXTEND_MAX_S, 0.0, 0.5, 0.01, "segmentation", 2),
     "COMMA_SPLIT_MIN_GAP_S": (config.COMMA_SPLIT_MIN_GAP_S, 0.0, 1.0, 0.05, "segmentation", 2),
     "JUNCTION_START_LEAD_S": (config.JUNCTION_START_LEAD_S, 0.0, 0.3, 0.01, "segmentation", 2),
+    "PAUSE_MIN_S": (config.PAUSE_MIN_S, 0.03, 0.5, 0.01, "segmentation", 2),
+    "START_EXTEND_MAX_S": (config.START_EXTEND_MAX_S, 0.0, 1.0, 0.05, "segmentation", 2),
     "SILENCE_TRIM_TOP_DB": (config.SILENCE_TRIM_TOP_DB, 10, 60, 1, "segmentation", 0),
     "SILENCE_TRIM_MAX_S": (config.SILENCE_TRIM_MAX_S, 0.0, 0.5, 0.01, "segmentation", 2),
     "FADE_DURATION_S": (config.FADE_DURATION_S, 0.0, 0.5, 0.01, "segmentation", 2),
@@ -55,6 +57,7 @@ SETTINGS_SPEC = {
     "SILENCE_SKIP_MIN_DURATION_S": (config.SILENCE_SKIP_MIN_DURATION_S, 0.5, 10.0, 0.5, "music", 1),
     "SILENCE_SKIP_RMS_THRESHOLD": (config.SILENCE_SKIP_RMS_THRESHOLD, 0.0001, 0.02, 0.0005, "music", 4),
     "SILENCE_SKIP_CROSSFADE_S": (config.SILENCE_SKIP_CROSSFADE_S, 0.0, 0.3, 0.01, "music", 2),
+    "BREATH_REDUCE_DB": (config.BREATH_REDUCE_DB, 0.0, 40.0, 1.0, "music", 0),
     # --- Qualitäts-Schwellwerte (Tab 4) ---
     "NISQA_MOS_RED_THRESHOLD": (config.NISQA_MOS_RED_THRESHOLD, 1.0, 5.0, 0.1, "quality", 1),
     "ASR_CONFIDENCE_RED_THRESHOLD": (config.ASR_CONFIDENCE_RED_THRESHOLD, 0.0, 1.0, 0.05, "quality", 2),

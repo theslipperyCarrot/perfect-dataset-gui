@@ -32,6 +32,7 @@ import torch
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from config import PROCESSED_DIR, SEGMENTS_DIR, WORKING_SAMPLE_RATE, WHISPERX_MODEL, WHISPERX_LANGUAGE, WHISPERX_COMPUTE_TYPE
 from modules import settings
+from modules import pause_detect
 from modules.text_compare import word_error_rate
 from modules.torchaudio_compat import ensure_patched as ensure_torchaudio_compat
 
@@ -201,15 +202,25 @@ def _clamp_words_to_vad(words: list[dict], intervals: list[tuple[float, float]])
 
 _SENTENCE_END_CHARS = (".", "!", "?", "…")
 _SOFT_BREAK_CHARS = (",", ";", ":")
+# Eine Satzgrenze zählt nur dann als gute Trennstelle, wenn dort im AUDIO eine
+# echte Pause liegt (0.25.0); sonst bleibt der Satz im selben Clip, solange
+# es die Maximallänge erlaubt (Praxistest: "...beschlagnahmt. Das ..." ohne
+# nennenswerte Pause, Schnitt dort erzeugte Fragmente/Klicks).
+_SENTENCE_MIN_PAUSE_S = 0.08
 
 
-def _break_tier(word_text: str, gap: float, silence_gap: float, comma_min_gap: float) -> int:
+def _break_tier(word_text: str, gap: float, silence_gap: float, comma_min_gap: float,
+                acoustic: bool = False) -> int:
     """Wie gut eignet sich die Stelle NACH diesem Wort als Trennstelle?
     3 = Satzende, 2 = Pause (>= silence_gap) oder Komma mit ausreichender
-    Pause, 1 = Komma ohne Pause (nur Notlösung bei zu langem Satz), 0 = nein.
-    whisperX hängt Satzzeichen direkt ans vorangehende Wort an."""
+    Pause, 1 = Notlösung (Komma ohne Pause; bei acoustic=True auch ein
+    Satzende ohne echte Pause), 0 = nein. whisperX hängt Satzzeichen direkt
+    ans vorangehende Wort an. `gap` ist bei acoustic=True die im AUDIO
+    gemessene Pausenlänge (siehe _acoustic_gap), sonst die whisperX-Lücke."""
     text = word_text.strip()
     if text.endswith(_SENTENCE_END_CHARS):
+        if acoustic and gap < _SENTENCE_MIN_PAUSE_S:
+            return 1
         return 3
     if gap >= silence_gap:
         return 2
@@ -226,10 +237,18 @@ def _build_clip_ranges(
     min_duration: float,
     silence_gap: float,
     comma_min_gap: float,
+    gap_fn=None,
 ) -> list[tuple[int, int]]:
+    """Wort-Index-Bereiche der Clips. gap_fn(k) -> Pausenlänge (s) im Audio
+    zwischen Wort k und k+1 (siehe _acoustic_gap); ohne gap_fn wird die
+    whisperX-Lücke verwendet (unzuverlässig, nur Rückfall)."""
     n = len(words)
     if n == 0:
         return []
+    acoustic = gap_fn is not None
+
+    def gap_after(k):
+        return gap_fn(k) if acoustic else words[k + 1]["start"] - words[k]["end"]
 
     ranges: list[tuple[int, int]] = []
     i = 0
@@ -242,8 +261,8 @@ def _build_clip_ranges(
                 forced = True  # nächstes Wort würde den Clip zu lang machen
                 break
             cur_dur = words[k]["end"] - words[i]["start"]
-            gap = nxt["start"] - words[k]["end"]
-            if cur_dur >= min_duration and _break_tier(words[k]["text"], gap, silence_gap, comma_min_gap) >= 2:
+            gap = gap_after(k)
+            if cur_dur >= min_duration and _break_tier(words[k]["text"], gap, silence_gap, comma_min_gap, acoustic) >= 2:
                 break
             k += 1
 
@@ -252,8 +271,7 @@ def _build_clip_ranges(
             for b in range(i, k + 1):
                 if words[b]["end"] - words[i]["start"] < min_duration:
                     continue
-                gap_b = words[b + 1]["start"] - words[b]["end"]
-                tier = _break_tier(words[b]["text"], gap_b, silence_gap, comma_min_gap)
+                tier = _break_tier(words[b]["text"], gap_after(b), silence_gap, comma_min_gap, acoustic)
                 if tier > 0 and tier >= best_tier:
                     best_b, best_tier = b, tier
             k = best_b
@@ -280,28 +298,30 @@ def _build_clip_ranges(
 # ---------------------------------------------------------------------
 # Schritt 2b: tatsächliche Schnittzeiten aus dem AUDIOSIGNAL bestimmen
 # ---------------------------------------------------------------------
-# whisperX-Wortzeiten sind am Rand um zehn bis hundert Millisekunden
-# unsicher (Anfänge oft zu spät, Enden schwanken). Ein festes Polster nach
-# beiden Seiten (bis 0.24.0) zieht bei Wörtern OHNE Pause dazwischen
-# Fragmente des Nachbarworts in den Clip ("...einzuverleiben, sei"), und
-# bei zu spät gemeldeten Anfängen reicht es nicht. Deshalb jetzt:
-#   * Zwei Clips, deren Wörter (fast) direkt aneinandergrenzen
-#     (Lücke < 2 × Polster): EIN gemeinsamer Schnittpunkt an der leisesten
-#     Stelle der Wortnaht (Energie-Minimum, am nächsten Nulldurchgang) —
-#     keine Überlappung, kein doppeltes Audio, nie tiefer als ein halbes
-#     Wort in ein Nachbarwort hinein.
-#   * Echte Pause dazwischen (oder Datei-Rand): normales Polster, auf die
-#     halbe Lücke begrenzt, und — falls der Schnitt dort noch mitten in
-#     Sprache läge (Zeitmarke zu spät/früh) — Verlängerung bis zur ersten
-#     stillen Stelle (max. BOUNDARY_EXTEND_MAX_S).
+# Praxistest 0.24.x (53 Clips, gemessen am bearbeiteten Audio): whisperX-
+# Wortanfänge liegen an Satzanfängen im Median 0.09 s, im p90 0.26 s und bis
+# zu 0.40 s zu SPÄT; Wortenden sind dagegen brauchbar (Median -0.04 s). Die
+# "Lücke" zwischen zwei Wörtern ist deshalb unzuverlässig — an scheinbar
+# pausenlosen Nähten lagen 100-200 ms echte Stille, die Clip-Grenze landete
+# stattdessen im Wortanfang (Fragmente, Klickton, angeschnittene Wörter).
+# Daher (0.25.0) Pausen-ZUERST, Reihenfolge je Naht:
+#   1. Liegt in Nähe der Naht eine ECHTE Pause im Audio (>= PAUSE_MIN_S unter
+#      der Sprachschwelle, siehe modules/pause_detect.py): beide Clips werden
+#      an den Rändern dieser Pause geschnitten (Polster innerhalb der Pause).
+#   2. Sonst bei (fast) direkt aneinandergrenzenden Wörtern: gemeinsamer
+#      Schnittpunkt am Energie-Minimum VOR dem gemeldeten Folgewort (0.24.2).
+#   3. Sonst: Polster, auf die halbe Lücke begrenzt.
+# Clip-ANFÄNGE (nach Pause/Dateianfang) werden bis zum Ende der davorliegenden
+# echten Pause zurückgezogen (START_EXTEND_MAX_S) — fängt zu spät gemeldete
+# Wortanfänge wie "Hallo" (Start 0.28 s zu spät) ab. Kurze Einbrüche mitten
+# im Wort (Verschlusslaute) zählen nicht als Pause.
 
-_ENV_FRAME_S = 0.02
-_ENV_HOP_S = 0.005
-# Frames höchstens so viel dB leiser als das 90. Perzentil des Signals gelten
-# noch als "Sprache" (Atem liegt typisch deutlich darunter).
-_SPEECH_LEVEL_DB = 25.0
 _ZERO_CROSS_RADIUS_S = 0.005
 _MIN_WORD_DUR_S = 0.04
+# Wie weit vor dem Wortende des linken Clips eine Pause noch zur Naht gehört
+# (whisperX-Zeiten sind verspätet); begrenzt durch die Wortdauer.
+_PAUSE_SEARCH_BACK_MAX_S = 0.30
+_PAUSE_SEARCH_BACK_MIN_S = 0.15
 
 
 @dataclass
@@ -316,28 +336,26 @@ class _BoundaryCtx:
     extend_max_s: float
     total_s: float
     junction_lead_s: float = 0.0
+    start_extend_max_s: float = 0.0
+    pause_min_s: float = 0.08
+    pauses: list = field(default_factory=list)
     notes: list = field(default_factory=list)
 
 
 def _make_boundary_ctx(audio: np.ndarray, sr: int, pad_s: float, snap_radius_s: float, extend_max_s: float,
-                       junction_lead_s: float = 0.0) -> _BoundaryCtx:
+                       junction_lead_s: float = 0.0, start_extend_max_s: float = 0.0,
+                       pause_min_s: float = 0.08) -> _BoundaryCtx:
     audio = np.asarray(audio, dtype=np.float32)
     if audio.ndim > 1:
         audio = audio.mean(axis=1)
-    frame = max(1, int(_ENV_FRAME_S * sr))
-    hop = max(1, int(_ENV_HOP_S * sr))
-    if len(audio) >= frame:
-        rms = librosa.feature.rms(y=audio, frame_length=frame, hop_length=hop, center=True)[0]
-        env_db = 20.0 * np.log10(rms + 1e-8)
-        if len(env_db) >= 3:
-            env_db = np.convolve(env_db, np.ones(3) / 3.0, mode="same")
-    else:
-        env_db = np.full(1, -160.0)
-    thr_db = float(np.percentile(env_db, 90)) - _SPEECH_LEVEL_DB
+    env_db, hop_t = pause_detect.envelope_db(audio, sr)
+    thr_db = pause_detect.speech_threshold_db(env_db)
     return _BoundaryCtx(
-        audio=audio, sr=sr, env_db=env_db, hop_t=hop / sr, thr_db=thr_db,
+        audio=audio, sr=sr, env_db=env_db, hop_t=hop_t, thr_db=thr_db,
         pad_s=pad_s, snap_radius_s=snap_radius_s, extend_max_s=extend_max_s,
         total_s=len(audio) / sr, junction_lead_s=junction_lead_s,
+        start_extend_max_s=start_extend_max_s, pause_min_s=pause_min_s,
+        pauses=pause_detect.detect_pauses(env_db, hop_t, thr_db, pause_min_s),
     )
 
 
@@ -367,7 +385,8 @@ def _extend_while_speech(ctx: _BoundaryCtx, t: float, direction: int, limit_t: f
     """Liegt der Schnitt `t` noch mitten in Sprache (Pegel über der Sprach-
     Schwelle), wird er in `direction` (+1 = später, -1 = früher) bis zur
     ersten stillen Stelle verschoben — höchstens extend_max_s und nie über
-    `limit_t` hinaus. Ist an `t` schon Stille, bleibt alles unverändert."""
+    `limit_t` hinaus. Ist an `t` schon Stille, bleibt alles unverändert.
+    (Für Clip-ENDEN; Anfänge nutzen _extend_to_pause.)"""
     if ctx.extend_max_s <= 0:
         return t
     idx = _t2i(ctx, t)
@@ -387,8 +406,82 @@ def _extend_while_speech(ctx: _BoundaryCtx, t: float, direction: int, limit_t: f
     return idx * ctx.hop_t
 
 
+def _extend_start_to_pause(ctx: _BoundaryCtx, t: float, limit_t: float) -> float:
+    """Zieht einen Clip-ANFANG `t` nach vorn bis zum Beginn der Sprache nach der
+    davorliegenden echten Pause (>= pause_min_s unter der Sprachschwelle).
+    Kurze Einbrüche mitten im Wort (Verschlusslaute, < pause_min_s) werden
+    übersprungen. Rückgabe: Zeit des ersten Sprach-Frames nach der Pause
+    (ohne Polster); findet sich innerhalb start_extend_max_s / bis `limit_t`
+    keine echte Pause, bleibt `t` unverändert (nie blind in Sprache hinein
+    verlängern). Liegt `t` schon in Stille, bleibt `t` ebenfalls."""
+    if ctx.start_extend_max_s <= 0:
+        return t
+    idx = _t2i(ctx, t)
+    if ctx.env_db[idx] <= ctx.thr_db:
+        return t
+    limit_idx = _t2i(ctx, limit_t)
+    max_steps = int(round(ctx.start_extend_max_s / ctx.hop_t))
+    min_run = max(1, int(round(ctx.pause_min_s / ctx.hop_t)))
+    best = idx
+    run = 0
+    steps = 0
+    while steps < max_steps:
+        nxt = idx - 1
+        if nxt < 0 or nxt < limit_idx:
+            break
+        idx = nxt
+        steps += 1
+        if ctx.env_db[idx] > ctx.thr_db:
+            best = idx
+            run = 0
+        else:
+            run += 1
+            if run >= min_run:
+                return best * ctx.hop_t
+    return t
+
+
+def _find_end_pause(ctx: _BoundaryCtx, l_end: float, l_dur: float):
+    """Echte Pause (a, b), die an das Ende des letzten Worts des linken Clips
+    anschließt, oder None. Wortenden meldet whisperX brauchbar (im Praxistest
+    Median -0.04 s, nie mehr als 0.09 s zu früh): die Pause beginnt höchstens
+    0.2 s NACH dem gemeldeten Ende und bis zu ~0.3 s davor (begrenzt durch die
+    Wortdauer, damit nie ein ganzes Wort abgeschnitten wird). Bei mehreren
+    gewinnt die dem gemeldeten Ende nächste."""
+    back = min(_PAUSE_SEARCH_BACK_MAX_S, max(_PAUSE_SEARCH_BACK_MIN_S, 0.5 * l_dur + 0.1))
+    cands = [(a, b) for a, b in ctx.pauses if l_end - back <= a <= l_end + 0.2]
+    if not cands:
+        return None
+    return min(cands, key=lambda p: abs(p[0] - l_end))
+
+
+def _find_start_pause(ctx: _BoundaryCtx, r_start: float):
+    """Echte Pause (a, b), nach der das erste Wort des rechten Clips beginnt,
+    oder None. Anfänge meldet whisperX im Median 0.09 s, im p90 0.26 s und bis
+    zu 0.40 s zu SPÄT: die Pause endet deshalb bis zu 0.45 s VOR dem gemeldeten
+    Anfang (und höchstens 50 ms dahinter). Bei mehreren gewinnt die späteste,
+    also dem Wort nächste. Eine weit davor liegende Pause (unbeschriftetes
+    Audio dazwischen) wird nie gewählt."""
+    cands = [(a, b) for a, b in ctx.pauses if r_start - ctx.start_extend_max_s - 0.0 <= b <= r_start + 0.05]
+    if not cands:
+        return None
+    return max(cands, key=lambda p: p[1])
+
+
+def _acoustic_gap(ctx: _BoundaryCtx, words: list[dict], k: int) -> float:
+    """Länge der echten Pause (s) an der Naht zwischen Wort k und k+1, 0 = keine
+    (Ende des linken und Anfang des rechten Worts müssen an DERSELBEN Pause hängen)."""
+    w, nxt = words[k], words[k + 1]
+    ep = _find_end_pause(ctx, w["end"], max(w["end"] - w["start"], _MIN_WORD_DUR_S))
+    sp = _find_start_pause(ctx, nxt["start"])
+    if ep is not None and sp is not None and ep == sp:
+        return ep[1] - ep[0]
+    return 0.0
+
+
 def _shared_cut(ctx: _BoundaryCtx, l_end: float, l_dur: float, r_start: float, r_dur: float) -> float:
-    """Gemeinsamer Schnittpunkt an einer (fast) pausenlosen Wortnaht.
+    """Gemeinsamer Schnittpunkt an einer (fast) pausenlosen Wortnaht OHNE
+    erkennbare Pause im Audio.
 
     Seit 0.24.2 wird NUR VOR dem gemeldeten Anfang des Folgeworts gesucht
     (minus junction_lead_s): whisperX meldet Wortanfänge an solchen Nähten
@@ -414,7 +507,7 @@ def _shared_cut(ctx: _BoundaryCtx, l_end: float, l_dur: float, r_start: float, r
     cost = ctx.env_db[idxs] + 4.0 * np.abs(times - center) / max(r, 0.01)
     c = float(times[int(np.argmin(cost))])
     c = _nearest_zero_crossing(ctx, c)
-    ctx.notes.append(f"Naht: Wortende {l_end:.3f} / gemeldeter Anfang Folgewort {r_start:.3f} "
+    ctx.notes.append(f"Naht ohne Pause: Wortende {l_end:.3f} / gemeldeter Anfang Folgewort {r_start:.3f} "
                      f"-> Suchfenster {lo:.3f}-{hi:.3f}, Schnitt {c:.3f}")
     return c
 
@@ -427,11 +520,65 @@ def _resolve_boundary(ctx: _BoundaryCtx, left, right, adjacent: bool = True):
     adjacent = False, wenn zwischen beiden Wörtern andere (verworfene) Wörter liegen.
 
     Rückgabe: (Ende des linken Clips | None, Anfang des rechten Clips | None, Modus)
-    mit Modus 'cut' (gemeinsamer Schnitt), 'pause' oder 'edge'."""
+    mit Modus 'pause-audio' (an echter Pause), 'cut' (gemeinsamer Schnitt),
+    'pause' (Polster an gemeldeter Lücke) oder 'edge' (Datei-/Fensterrand)."""
     pad = ctx.pad_s
     if left is not None and right is not None:
         l_end, l_dur = left
         r_start, r_dur = right
+
+        end_p = _find_end_pause(ctx, l_end, l_dur)
+        start_p = _find_start_pause(ctx, r_start)
+        if end_p is not None and start_p is not None and end_p == start_p:
+            a, b = end_p
+            half = (b - a) / 2.0
+            e = a + min(pad, half)
+            s = b - min(pad, half)
+            ctx.notes.append(f"Naht an echter Pause {a:.3f}-{b:.3f} ({(b - a) * 1000:.0f} ms): "
+                             f"whisperX Wortende {l_end:.3f} / Anfang {r_start:.3f} -> Ende {e:.3f}, Anfang {s:.3f}")
+            return _nearest_zero_crossing(ctx, e), _nearest_zero_crossing(ctx, s), "pause-audio"
+        if end_p is not None and start_p is not None:
+            # Zwei verschiedene Pausen: dazwischen liegt Audio, das keinem der
+            # beiden Clips gehört (nicht transkribiert) — beide Clips enden/
+            # beginnen an ihrer eigenen Pause, das Zwischenstück entfällt.
+            (a1, b1), (a2, b2) = end_p, start_p
+            e = a1 + min(pad, (b1 - a1) / 2.0)
+            s = b2 - min(pad, (b2 - a2) / 2.0)
+            ctx.notes.append(f"Naht mit Zwischenstück: Ende an Pause {a1:.3f}-{b1:.3f}, Anfang an Pause {a2:.3f}-{b2:.3f} "
+                             f"(whisperX Wortende {l_end:.3f} / Anfang {r_start:.3f}) -> Ende {e:.3f}, Anfang {s:.3f}")
+            return _nearest_zero_crossing(ctx, e), _nearest_zero_crossing(ctx, s), "pause-audio"
+        if start_p is not None and end_p is None and start_p[0] >= l_end - 0.6:
+            # Das gemeldete Wortende liegt deutlich HINTER der echten Pause
+            # (whisperX-Zeiten sind an Nähten oft um mehr als 0.3 s verspätet):
+            # es ist dieselbe Pause, an der auch der rechte Clip beginnt.
+            a, b = start_p
+            half = (b - a) / 2.0
+            e = a + min(pad, half)
+            s = b - min(pad, half)
+            ctx.notes.append(f"Naht an echter Pause {a:.3f}-{b:.3f} ({(b - a) * 1000:.0f} ms), gemeldetes Wortende "
+                             f"{l_end:.3f} liegt dahinter (Anfang {r_start:.3f}) -> Ende {e:.3f}, Anfang {s:.3f}")
+            return _nearest_zero_crossing(ctx, e), _nearest_zero_crossing(ctx, s), "pause-audio"
+        if end_p is not None or start_p is not None:
+            # Nur eine Seite hat eine echte Pause: die andere nach gemeldeter Lücke.
+            mid = (l_end + r_start) / 2.0
+            if end_p is not None:
+                a1, b1 = end_p
+                e = a1 + min(pad, (b1 - a1) / 2.0)
+                s = max(r_start - pad, min(mid, r_start))
+            else:
+                a2, b2 = start_p
+                s = b2 - min(pad, (b2 - a2) / 2.0)
+                e = min(l_end + pad, max(mid, l_end))
+                e = _extend_while_speech(ctx, e, +1, max(mid, e))
+            if e > s:  # Überlappung vermeiden: die Seite MIT echter Pause gilt
+                if start_p is not None:
+                    e = s
+                else:
+                    s = e
+            ctx.notes.append(f"Naht: nur eine Seite mit echter Pause (Ende {'ja' if end_p else 'nein'}, "
+                             f"Anfang {'ja' if start_p else 'nein'}) -> Ende {e:.3f}, Anfang {s:.3f}")
+            return _nearest_zero_crossing(ctx, e), _nearest_zero_crossing(ctx, s), "pause-audio"
+
         gap = r_start - l_end
         if adjacent and gap < 2.0 * pad:
             c = _shared_cut(ctx, l_end, l_dur, r_start, r_dur)
@@ -440,12 +587,17 @@ def _resolve_boundary(ctx: _BoundaryCtx, left, right, adjacent: bool = True):
         e = min(l_end + pad, max(mid, l_end))
         s = max(r_start - pad, min(mid, r_start))
         e = _extend_while_speech(ctx, e, +1, max(mid, e))
-        s = _extend_while_speech(ctx, s, -1, min(mid, s))
+        s0 = s
+        onset = _extend_start_to_pause(ctx, s, min(mid, s))
+        if onset != s0:
+            s = max(min(mid, r_start), onset - pad)
         return _nearest_zero_crossing(ctx, e), _nearest_zero_crossing(ctx, s), "pause"
 
     if right is not None:  # kein linker Nachbar: Datei-/Fensteranfang
         s = max(0.0, right[0] - pad)
-        s = _extend_while_speech(ctx, s, -1, 0.0)
+        onset = _extend_start_to_pause(ctx, s, 0.0)
+        if onset != s:
+            s = max(0.0, onset - pad)
         return None, _nearest_zero_crossing(ctx, s), "edge"
 
     if left is not None:  # kein rechter Nachbar: Datei-/Fensterende
@@ -699,7 +851,8 @@ def reclip_entry(
         ctx = _make_boundary_ctx(
             window_audio, sr, pad_s,
             settings.get("ENERGY_SNAP_RADIUS_S"), settings.get("BOUNDARY_EXTEND_MAX_S"),
-            settings.get("JUNCTION_START_LEAD_S"),
+            settings.get("JUNCTION_START_LEAD_S"), settings.get("START_EXTEND_MAX_S"),
+            settings.get("PAUSE_MIN_S"),
         )
 
         def _w_start(idx):
@@ -774,12 +927,6 @@ def process_file(processed_path: Path, device: str = "cuda", language: str = WHI
     comma_min_gap = settings.get("COMMA_SPLIT_MIN_GAP_S")
     pad_s = settings.get("WORD_BOUNDARY_PAD_S")
 
-    ranges = _build_clip_ranges(words, max_duration, min_duration, silence_gap, comma_min_gap)
-    print(f"[segment] {processed_path.name}: {len(ranges)} Clip(s) aus Wort-Timestamps "
-          f"gebaut (max. {max_duration}s, min. {min_duration}s)")
-    if not ranges:
-        return []
-
     # Audio laden (voller Arbeitsstandard, nicht die 16kHz-VAD-Kopie)
     audio, sr = sf.read(str(processed_path))
     if audio.ndim > 1:
@@ -792,10 +939,23 @@ def process_file(processed_path: Path, device: str = "cuda", language: str = WHI
     max_trim_s = settings.get("SILENCE_TRIM_MAX_S")
     fade_s = settings.get("FADE_DURATION_S")
 
+    # Pausen aus dem AUDIO (nicht aus den whisperX-Lücken, die an Wortnähten
+    # um 0.1-0.4 s verspätet sind) entscheiden, wo Clips getrennt werden.
     ctx = _make_boundary_ctx(
         audio, sr, pad_s, settings.get("ENERGY_SNAP_RADIUS_S"), settings.get("BOUNDARY_EXTEND_MAX_S"),
-        settings.get("JUNCTION_START_LEAD_S"),
+        settings.get("JUNCTION_START_LEAD_S"), settings.get("START_EXTEND_MAX_S"), settings.get("PAUSE_MIN_S"),
     )
+    print(f"[segment] {processed_path.name}: {len(ctx.pauses)} echte Pause(n) >= {settings.get('PAUSE_MIN_S') * 1000:.0f} ms im Audio "
+          f"(Sprachschwelle {ctx.thr_db:.0f} dB)", flush=True)
+    ranges = _build_clip_ranges(
+        words, max_duration, min_duration, silence_gap, comma_min_gap,
+        gap_fn=lambda k: _acoustic_gap(ctx, words, k),
+    )
+    print(f"[segment] {processed_path.name}: {len(ranges)} Clip(s) aus Wort-Timestamps "
+          f"gebaut (max. {max_duration}s, min. {min_duration}s)")
+    if not ranges:
+        return []
+
     placed = _place_boundaries(ctx, words, ranges)
     for note in ctx.notes:
         print(f"[segment] {note}")
