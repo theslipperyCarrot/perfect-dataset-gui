@@ -9,6 +9,7 @@ data/
 snapshots/
 settings.json
 logs/
+models/
 
 # Python
 __pycache__/

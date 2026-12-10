@@ -275,19 +275,25 @@ def finalize_vocals(
             np.asarray(vocals_audio, dtype=np.float32), orig_sr=sr, target_sr=target_sr,
         )
 
-    # Optional (BREATH_REDUCE_DB > 0): Atem & Pausen leise ziehen — NACH dem
-    # Resampling, damit Pausenerkennung und Absenkung auf dem Endformat laufen.
+    # Optional (BREATH_REDUCE_DB > 0): Atemzüge erkennen (Respiro-en) und leise
+    # ziehen / durch Raumton ersetzen — NACH dem Resampling, auf dem Endformat.
     from modules import settings
     atten_db = settings.get("BREATH_REDUCE_DB")
     if atten_db > 0:
-        from modules.breath_reduce import reduce_pauses
-        vocals_audio, n_pauses, pause_s = reduce_pauses(
-            np.asarray(vocals_audio, dtype=np.float32), target_sr, atten_db,
-            pause_min_s=max(0.10, settings.get("PAUSE_MIN_S")),
+        from modules import breath_detect
+        from modules.breath_reduce import reduce_breaths
+        vocals_audio = np.asarray(vocals_audio, dtype=np.float32)
+        breaths = breath_detect.detect_safe(vocals_audio, target_sr)
+        vocals_audio, n_br, br_s, mode = reduce_breaths(
+            vocals_audio, target_sr, atten_db, breaths, room_tone=bool(settings.get("BREATH_ROOMTONE")),
         )
+        listing = ", ".join(f"{a:.1f}-{b:.1f}" for a, b in breaths[:60])
+        print(f"[breath] {raw_path.name}: {len(breaths)} Atemzug/-züge erkannt ({br_s:.1f}s), Modus {mode}"
+              f"{'' if not listing else ': ' + listing}{' …' if len(breaths) > 60 else ''}", flush=True)
         if info:
             info += "; "
-        info += f"{n_pauses} Pause(n) ({pause_s:.0f}s) um {atten_db:.0f} dB abgesenkt (Atem)"
+        info += (f"{n_br} Atemzüge ({br_s:.0f}s) durch Raumton ersetzt" if mode == "Raumton"
+                 else f"{n_br} Atemzüge ({br_s:.0f}s) um {atten_db:.0f} dB abgesenkt")
 
     target_path = PROCESSED_DIR / f"{raw_path.stem}.wav"
     sf.write(str(target_path), vocals_audio, target_sr, subtype="PCM_16")

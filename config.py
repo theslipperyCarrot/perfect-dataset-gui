@@ -20,7 +20,7 @@ from pathlib import Path
 # Semantisch: <1.0.0 solange kein vollständiger Echtdurchlauf (alle 5 Tabs,
 # echtes Audio) bestätigt wurde. Wird in Snapshot-Namen mit eingebettet,
 # siehe modules/snapshot.py, und im GUI-Header angezeigt.
-PROJECT_VERSION = "0.25.0"
+PROJECT_VERSION = "0.26.0"
 
 # --- Verzeichnisstruktur ---
 BASE_DIR = Path(__file__).resolve().parent
@@ -234,9 +234,16 @@ RECLIP_MAX_ATTEMPTS = 2
 # --- Export ---
 LJSPEECH_METADATA_FILENAME = "metadata.csv"  # Format: wav_filename|transcription
 
-# --- Atem & Pausen dämpfen (Tab 2, seit 0.25.0) ---
-# Senkt jede erkannte Pause (siehe PAUSE_MIN_S, Sprachschwelle p90 - 25 dB)
-# nach Trennung/Denoise um so viele dB ab ("leise ziehen"): Atemzüge, die in
-# den Pausen liegen, werden unhörbar, Sprache und Zeitachse bleiben
-# unverändert. 0 = aus (Standard) — erst abhören, dann einschalten.
-BREATH_REDUCE_DB = 0.0
+# --- Atem (seit 0.26.0, Erkennung mit Respiro-en, siehe modules/breath_detect.py) ---
+# BREATH_REDUCE_DB: Atemzüge um so viele dB absenken (0 = aus). Wirkt in Tab 2
+# (nach Trennung/Denoise) UND beim Zuschnitt in Tab 3 — dadurch profitieren auch
+# schon bearbeitete Dateien, ohne Tab 2 erneut laufen zu lassen.
+# BREATH_ROOMTONE: 1 = statt Absenken echten Raumton aus den Pausen einsetzen.
+# BREATH_DETECT_THRESHOLD: Respiro-Schwelle (0.5; kleiner = empfindlicher,
+# 1.0 = Erkennung ganz aus). In der Segmentierung zählen erkannte Atemzüge nie
+# als Sprache (verschieben keine Schnitte mehr).
+# BREATH_MIN_S: kürzere Atem-Treffer werden ignoriert.
+BREATH_REDUCE_DB = 20.0
+BREATH_ROOMTONE = 0
+BREATH_DETECT_THRESHOLD = 0.5
+BREATH_MIN_S = 0.15

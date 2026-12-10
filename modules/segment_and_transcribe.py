@@ -213,7 +213,8 @@ def _break_tier(word_text: str, gap: float, silence_gap: float, comma_min_gap: f
                 acoustic: bool = False) -> int:
     """Wie gut eignet sich die Stelle NACH diesem Wort als Trennstelle?
     3 = Satzende, 2 = Pause (>= silence_gap) oder Komma mit ausreichender
-    Pause, 1 = Notlösung (Komma ohne Pause; bei acoustic=True auch ein
+    Pause, 1.5 = (nur acoustic) kurze echte Pause ohne/mit schwachem Komma,
+    1 = letzte Notlösung (Komma ohne Pause; bei acoustic=True auch ein
     Satzende ohne echte Pause), 0 = nein. whisperX hängt Satzzeichen direkt
     ans vorangehende Wort an. `gap` ist bei acoustic=True die im AUDIO
     gemessene Pausenlänge (siehe _acoustic_gap), sonst die whisperX-Lücke."""
@@ -227,7 +228,11 @@ def _break_tier(word_text: str, gap: float, silence_gap: float, comma_min_gap: f
     if text.endswith(_SOFT_BREAK_CHARS):
         if comma_min_gap <= 0 or gap >= comma_min_gap:
             return 2
-        return 1
+        return 1.5 if (acoustic and gap >= _SENTENCE_MIN_PAUSE_S) else 1
+    # Keine Interpunktion, aber eine echte Pause im Audio: als Notlösung besser
+    # als ein Schnitt an einer pausenlosen Naht (0.26.0).
+    if acoustic and gap >= _SENTENCE_MIN_PAUSE_S:
+        return 1.5
     return 0
 
 
@@ -250,32 +255,30 @@ def _build_clip_ranges(
     def gap_after(k):
         return gap_fn(k) if acoustic else words[k + 1]["start"] - words[k]["end"]
 
+    # Seit 0.26.0: Sätze werden bis zur Maximallänge GEPACKT. Ein Clip endet am
+    # spätesten Satzende (mit echter Pause), das noch hineinpasst; gibt es keins,
+    # an der besten Ersatz-Trennstelle (erst Pause/Komma mit Pause, dann echte
+    # kurze Pause, zuletzt Komma ohne Pause). Zusammengehörige Sätze landen so in
+    # einem Clip statt als zwei Schnipsel (Praxistest 0.25.0: Nr. 30/31, 38/39).
     ranges: list[tuple[int, int]] = []
     i = 0
     while i < n:
-        k = i
-        forced = False
-        while k + 1 < n:
-            nxt = words[k + 1]
-            if nxt["end"] - words[i]["start"] > max_duration:
-                forced = True  # nächstes Wort würde den Clip zu lang machen
-                break
-            cur_dur = words[k]["end"] - words[i]["start"]
-            gap = gap_after(k)
-            if cur_dur >= min_duration and _break_tier(words[k]["text"], gap, silence_gap, comma_min_gap, acoustic) >= 2:
-                break
-            k += 1
-
-        if forced:
-            best_b, best_tier = k, 0
-            for b in range(i, k + 1):
-                if words[b]["end"] - words[i]["start"] < min_duration:
-                    continue
-                tier = _break_tier(words[b]["text"], gap_after(b), silence_gap, comma_min_gap, acoustic)
-                if tier > 0 and tier >= best_tier:
-                    best_b, best_tier = b, tier
-            k = best_b
-
+        last = i
+        while last + 1 < n and words[last + 1]["end"] - words[i]["start"] <= max_duration:
+            last += 1
+        if last == n - 1:
+            ranges.append((i, n - 1))
+            break
+        cands = [b for b in range(i, last + 1) if words[b]["end"] - words[i]["start"] >= min_duration]
+        k = last
+        if cands:
+            tiers = {b: _break_tier(words[b]["text"], gap_after(b), silence_gap, comma_min_gap, acoustic)
+                     for b in cands}
+            # keinen zu kurzen Rest (< min_duration) hinterlassen, wenn es anders geht
+            ok = [b for b in cands if words[n - 1]["end"] - words[b + 1]["start"] >= min_duration] or cands
+            best = max(ok, key=lambda b: (tiers[b], b))
+            if tiers[best] > 0:
+                k = best
         ranges.append((i, k))
         i = k + 1
 
@@ -344,12 +347,22 @@ class _BoundaryCtx:
 
 def _make_boundary_ctx(audio: np.ndarray, sr: int, pad_s: float, snap_radius_s: float, extend_max_s: float,
                        junction_lead_s: float = 0.0, start_extend_max_s: float = 0.0,
-                       pause_min_s: float = 0.08) -> _BoundaryCtx:
+                       pause_min_s: float = 0.08, breaths=None) -> _BoundaryCtx:
     audio = np.asarray(audio, dtype=np.float32)
     if audio.ndim > 1:
         audio = audio.mean(axis=1)
     env_db, hop_t = pause_detect.envelope_db(audio, sr)
     thr_db = pause_detect.speech_threshold_db(env_db)
+    if breaths:
+        # Erkannte Atemzüge (Respiro) gelten NIE als Sprache: ihr Pegel wird in
+        # der Hüllkurve unter die Pausenschwelle gesetzt. Sicherheitsgrenze:
+        # nur Frames bis 15 dB über der Schwelle (= Sprachpegel -10 dB) —
+        # echte Sprache liegt darüber und wird nie maskiert.
+        env_db = env_db.copy()
+        for a, b in breaths:
+            i0, i1 = max(0, int(a / hop_t)), min(len(env_db), int(b / hop_t) + 1)
+            seg = env_db[i0:i1]
+            seg[seg <= thr_db + 15.0] = thr_db - 10.0
     return _BoundaryCtx(
         audio=audio, sr=sr, env_db=env_db, hop_t=hop_t, thr_db=thr_db,
         pad_s=pad_s, snap_radius_s=snap_radius_s, extend_max_s=extend_max_s,
@@ -451,6 +464,13 @@ def _find_end_pause(ctx: _BoundaryCtx, l_end: float, l_dur: float):
     back = min(_PAUSE_SEARCH_BACK_MAX_S, max(_PAUSE_SEARCH_BACK_MIN_S, 0.5 * l_dur + 0.1))
     cands = [(a, b) for a, b in ctx.pauses if l_end - back <= a <= l_end + 0.2]
     if not cands:
+        # 0.26.0: whisperX meldet Wortenden vor Atemzügen/Nachklang teils bis
+        # ~0.5 s zu spät (Praxistest: 0.47 s) — dann liegt das gemeldete Ende
+        # MITTEN in der echten Pause. Plausibel (und deshalb zugelassen), wenn
+        # das Ende innerhalb einer Pause liegt, die höchstens 0.8 s davor begann.
+        for a, b in ctx.pauses:
+            if l_end - 0.8 <= a < l_end - back and l_end <= b + 0.02:
+                return (a, b)
         return None
     return min(cands, key=lambda p: abs(p[0] - l_end))
 
@@ -853,6 +873,7 @@ def reclip_entry(
             settings.get("ENERGY_SNAP_RADIUS_S"), settings.get("BOUNDARY_EXTEND_MAX_S"),
             settings.get("JUNCTION_START_LEAD_S"), settings.get("START_EXTEND_MAX_S"),
             settings.get("PAUSE_MIN_S"),
+            breaths=_detect_breaths(window_audio, sr),
         )
 
         def _w_start(idx):
@@ -892,7 +913,16 @@ def extract_clip_audio(source_path: Path, start_s: float, end_s: float) -> tuple
 
     start_sample = max(0, int(start_s * sr))
     end_sample = min(len(audio), int(end_s * sr))
-    clip_audio = np.asarray(audio[start_sample:end_sample], dtype=np.float32)
+    if settings.get("BREATH_REDUCE_DB") > 0:
+        # Atem im Ausschnitt absenken; ±1 s Kontext für die Erkennung
+        ctx_n = int(1.0 * sr)
+        lo = max(0, start_sample - ctx_n)
+        hi = min(len(audio), end_sample + ctx_n)
+        win = np.asarray(audio[lo:hi], dtype=np.float32)
+        win = _apply_breath_reduction(win, sr, _detect_breaths(win, sr))
+        clip_audio = np.asarray(win[start_sample - lo:end_sample - lo], dtype=np.float32)
+    else:
+        clip_audio = np.asarray(audio[start_sample:end_sample], dtype=np.float32)
 
     top_db = settings.get("SILENCE_TRIM_TOP_DB")
     max_trim_s = settings.get("SILENCE_TRIM_MAX_S")
@@ -904,6 +934,21 @@ def extract_clip_audio(source_path: Path, start_s: float, end_s: float) -> tuple
 # ---------------------------------------------------------------------
 # Öffentliche Hauptfunktion
 # ---------------------------------------------------------------------
+
+def _detect_breaths(audio: np.ndarray, sr: int):
+    from modules import breath_detect
+    return breath_detect.detect_safe(audio, sr)
+
+
+def _apply_breath_reduction(audio: np.ndarray, sr: int, breaths):
+    atten_db = settings.get("BREATH_REDUCE_DB")
+    if atten_db <= 0 or not breaths:
+        return audio
+    from modules.breath_reduce import reduce_breaths
+    out, n, total_s, mode = reduce_breaths(audio, sr, atten_db, breaths, room_tone=bool(settings.get("BREATH_ROOMTONE")))
+    print(f"[segment] Atem im Clip-Audio: {n} Atemzüge ({total_s:.1f}s) {mode}", flush=True)
+    return out
+
 
 def process_file(processed_path: Path, device: str = "cuda", language: str = WHISPERX_LANGUAGE) -> list[ClipEntry]:
     intervals = _get_vad_speech_intervals(processed_path)
@@ -939,11 +984,21 @@ def process_file(processed_path: Path, device: str = "cuda", language: str = WHI
     max_trim_s = settings.get("SILENCE_TRIM_MAX_S")
     fade_s = settings.get("FADE_DURATION_S")
 
+    # Atemzüge (Respiro-en): in der Pausenerkennung nie als Sprache werten und,
+    # falls BREATH_REDUCE_DB > 0, im Zuschnitt-Audio absenken (auch für Dateien,
+    # die in Tab 2 noch ohne Atem-Behandlung liefen).
+    breaths = _detect_breaths(audio, sr)
+    print(f"[segment] {processed_path.name}: Atem: Schwelle {settings.get('BREATH_DETECT_THRESHOLD')}, "
+          f"min. {settings.get('BREATH_MIN_S')}s, Absenkung {settings.get('BREATH_REDUCE_DB')} dB"
+          f"{' (Raumton)' if settings.get('BREATH_ROOMTONE') else ''}; {len(breaths)} Atemzug/-züge erkannt: "
+          + ", ".join(f"{a:.1f}-{b:.1f}" for a, b in breaths[:80]) + (" …" if len(breaths) > 80 else ""), flush=True)
+
     # Pausen aus dem AUDIO (nicht aus den whisperX-Lücken, die an Wortnähten
     # um 0.1-0.4 s verspätet sind) entscheiden, wo Clips getrennt werden.
     ctx = _make_boundary_ctx(
         audio, sr, pad_s, settings.get("ENERGY_SNAP_RADIUS_S"), settings.get("BOUNDARY_EXTEND_MAX_S"),
         settings.get("JUNCTION_START_LEAD_S"), settings.get("START_EXTEND_MAX_S"), settings.get("PAUSE_MIN_S"),
+        breaths=breaths,
     )
     print(f"[segment] {processed_path.name}: {len(ctx.pauses)} echte Pause(n) >= {settings.get('PAUSE_MIN_S') * 1000:.0f} ms im Audio "
           f"(Sprachschwelle {ctx.thr_db:.0f} dB)", flush=True)
@@ -959,6 +1014,10 @@ def process_file(processed_path: Path, device: str = "cuda", language: str = WHI
     placed = _place_boundaries(ctx, words, ranges)
     for note in ctx.notes:
         print(f"[segment] {note}")
+
+    # Erst NACH der Grenzsuche absenken (die Suche nutzt das Original-Audio,
+    # die Clips das bearbeitete).
+    audio = _apply_breath_reduction(audio, sr, breaths)
 
     entries = []
     for idx, ((a, b), (start, end, mode_s, mode_e)) in enumerate(zip(ranges, placed)):

@@ -28,8 +28,8 @@ welcome.
    **Demucs** (`htdemucs_ft`, default, no extra install) or **UVR**
    (`audio-separator`, BS-Roformer model, often cleaner but needs its own
    server, see Installation below), with optional additional DeepFilterNet
-   denoising and optional attenuation of breaths/pauses (setting
-   `BREATH_REDUCE_DB`, off by default). Selectable: separate out music *or* discard sections containing
+   denoising and attenuation of breaths (detected with Respiro-en; setting
+   `BREATH_REDUCE_DB`, 20 dB by default, optionally replaced by room tone). Selectable: separate out music *or* discard sections containing
    music entirely (higher dataset quality when separation is imperfect). A
    cheap level-based pre-check skips longer stretches of pure silence
    (intro/outro/pauses ≥2s) before the actual separation, without shifting
@@ -61,7 +61,8 @@ function, and automatic reset on exit.
   `dnf`/`pacman`/... accordingly on other distros)
 - **Internet on first start** — Demucs, whisperX, Silero VAD, DeepFilterNet,
   and NISQA model weights are downloaded on the first run (several GB) and
-  cached locally afterward.
+  cached locally afterward. The breath detector Respiro-en (35 MB) is
+  downloaded to `models/` on first use.
 
 ## Installation
 
@@ -142,6 +143,9 @@ Details on version history: [CHANGELOG.md](CHANGELOG.md).
 MIT — see [LICENSE](LICENSE). Free to use, modify, and redistribute, including
 commercially, with attribution.
 
+Breath detection uses the Respiro-en model/network definition (MIT,
+© 2024 DongYANG, https://github.com/ydqmkkx/respiro-en).
+
 ---
 
 # 🎙️ Perfect Dataset GUI (Deutsch)
@@ -174,8 +178,8 @@ sind ausdrücklich willkommen.
    per **Demucs** (`htdemucs_ft`, Standard, keine Zusatzinstallation) oder
    **UVR** (`audio-separator`, BS-Roformer-Modell, oft sauberer, braucht
    eigenen Server, siehe Installation unten), optional zusätzliches
-   DeepFilterNet-Denoising und optionaler Absenkung von Atem/Pausen (Einstellung
-   `BREATH_REDUCE_DB`, standardmäßig aus). Wählbar: Musik heraustrennen *oder* Abschnitte
+   DeepFilterNet-Denoising und Absenkung von Atemzügen (Erkennung mit Respiro-en; Einstellung
+   `BREATH_REDUCE_DB`, standardmäßig 20 dB, optional Raumton-Ersatz). Wählbar: Musik heraustrennen *oder* Abschnitte
    mit Musik komplett verwerfen (höhere Datensatz-Qualität bei unsauberer
    Trennung). Eine günstige Pegel-Vorprüfung überspringt längere Strecken
    reiner Stille (Intro/Outro/Pausen ≥2s) vor der eigentlichen Trennung,
@@ -208,7 +212,8 @@ automatischer Reset beim Beenden.
   Distros entsprechend `dnf`/`pacman`/...)
 - **Internet beim ersten Start** — Demucs-, whisperX-, Silero-VAD-,
   DeepFilterNet- und NISQA-Modellgewichte werden beim ersten Lauf
-  heruntergeladen (mehrere GB) und danach lokal gecacht.
+  heruntergeladen (mehrere GB) und danach lokal gecacht. Der Atemdetektor
+  Respiro-en (35 MB) wird beim ersten Gebrauch nach `models/` geladen.
 
 ## Installation
 
@@ -287,3 +292,6 @@ Details zur Versionshistorie: [CHANGELOG.md](CHANGELOG.md).
 
 MIT — siehe [LICENSE](LICENSE). Freie Nutzung, Veränderung und Weitergabe,
 auch kommerziell, mit Namensnennung.
+
+Die Atemerkennung nutzt Modell/Netzdefinition von Respiro-en (MIT,
+© 2024 DongYANG, https://github.com/ydqmkkx/respiro-en).

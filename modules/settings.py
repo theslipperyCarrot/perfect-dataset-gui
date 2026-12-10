@@ -58,6 +58,9 @@ SETTINGS_SPEC = {
     "SILENCE_SKIP_RMS_THRESHOLD": (config.SILENCE_SKIP_RMS_THRESHOLD, 0.0001, 0.02, 0.0005, "music", 4),
     "SILENCE_SKIP_CROSSFADE_S": (config.SILENCE_SKIP_CROSSFADE_S, 0.0, 0.3, 0.01, "music", 2),
     "BREATH_REDUCE_DB": (config.BREATH_REDUCE_DB, 0.0, 40.0, 1.0, "music", 0),
+    "BREATH_ROOMTONE": (config.BREATH_ROOMTONE, 0, 1, 1, "music", 0),
+    "BREATH_DETECT_THRESHOLD": (config.BREATH_DETECT_THRESHOLD, 0.05, 1.0, 0.05, "music", 2),
+    "BREATH_MIN_S": (config.BREATH_MIN_S, 0.05, 0.6, 0.01, "music", 2),
     # --- Qualitäts-Schwellwerte (Tab 4) ---
     "NISQA_MOS_RED_THRESHOLD": (config.NISQA_MOS_RED_THRESHOLD, 1.0, 5.0, 0.1, "quality", 1),
     "ASR_CONFIDENCE_RED_THRESHOLD": (config.ASR_CONFIDENCE_RED_THRESHOLD, 0.0, 1.0, 0.05, "quality", 2),
