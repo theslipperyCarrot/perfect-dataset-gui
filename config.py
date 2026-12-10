@@ -20,19 +20,26 @@ from pathlib import Path
 # Semantisch: <1.0.0 solange kein vollständiger Echtdurchlauf (alle 5 Tabs,
 # echtes Audio) bestätigt wurde. Wird in Snapshot-Namen mit eingebettet,
 # siehe modules/snapshot.py, und im GUI-Header angezeigt.
-PROJECT_VERSION = "0.26.1"
+PROJECT_VERSION = "0.26.2"
 
 # --- Verzeichnisstruktur ---
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
 
-RAW_DIR = DATA_DIR / "raw"                # Original-Audio, so wie importiert
-PROCESSED_DIR = DATA_DIR / "processed"    # nach Demucs (Musik/Noise entfernt)
-SEGMENTS_DIR = DATA_DIR / "segments"      # einzelne Clips nach VAD-Segmentierung
-EXPORT_DIR = DATA_DIR / "export"          # fertige Datasets (XTTS/RVC)
+# Seit 0.26.2 liegt jeder Arbeitsdurchgang in data/runs/<Datum_Zeit>/; data/current
+# ist ein Symlink auf den aktiven Lauf (siehe modules/runs.py). Die Pfade unten
+# zeigen auf data/current/..., gelten also automatisch für den aktiven Lauf.
+import sys as _sys
+if str(BASE_DIR) not in _sys.path:
+    _sys.path.append(str(BASE_DIR))
+from modules import runs as _runs
+_runs.ensure_current(DATA_DIR)
+CURRENT_RUN_DIR = DATA_DIR / "current"
 
-for d in (RAW_DIR, PROCESSED_DIR, SEGMENTS_DIR, EXPORT_DIR):
-    d.mkdir(parents=True, exist_ok=True)
+RAW_DIR = CURRENT_RUN_DIR / "raw"                # Original-Audio, so wie importiert
+PROCESSED_DIR = CURRENT_RUN_DIR / "processed"    # nach Demucs (Musik/Noise entfernt)
+SEGMENTS_DIR = CURRENT_RUN_DIR / "segments"      # einzelne Clips nach VAD-Segmentierung
+EXPORT_DIR = CURRENT_RUN_DIR / "export"          # fertige Datasets (XTTS/RVC)
 
 # --- Audio-Standards ---
 # Interner Arbeitsstandard, bis feststeht, welche der beiden Ziel-WebUIs
@@ -233,6 +240,11 @@ RECLIP_MAX_ATTEMPTS = 2
 
 # --- Export ---
 LJSPEECH_METADATA_FILENAME = "metadata.csv"  # Format: wav_filename|transcription
+
+# --- Läufe (seit 0.26.2) ---
+# Wie viele ÄLTERE Läufe (data/runs/...) nach einem Reset/Neustart behalten werden;
+# 0 = alte Läufe werden sofort gelöscht (entspricht dem früheren Reset).
+RUNS_KEEP = 2
 
 # --- Atem (seit 0.26.0, Erkennung mit Respiro-en, siehe modules/breath_detect.py) ---
 # BREATH_REDUCE_DB: Atemzüge um so viele dB absenken (0 = aus). Wirkt in Tab 2

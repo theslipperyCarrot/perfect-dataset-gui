@@ -22,7 +22,9 @@ import gradio as gr
 from pathlib import Path
 
 from modules.audio_io import import_audio_files, list_raw_files
-from modules.reset import reset_all
+from modules.reset import reset_all, prune_old_runs
+from modules import runs as runs_mod
+from modules.separation_common import set_stage_callback
 from modules.snapshot import create_snapshot, list_snapshots, restore_snapshot, delete_snapshot
 from modules.demucs_separation import process_files as demucs_process_files, list_processed_files
 from modules.uvr_separation import process_files as uvr_process_files
@@ -31,7 +33,7 @@ from modules.quality_score import score_all as nisqa_score_all
 from modules import settings
 from export.export_dataset import export_all, XTTS_DIR, RVC_DIR
 from config import (
-    WORKING_SAMPLE_RATE, EXPORT_SAMPLE_RATES, EXPORT_DIR, SEGMENTS_DIR, PROJECT_VERSION,
+    WORKING_SAMPLE_RATE, EXPORT_SAMPLE_RATES, EXPORT_DIR, DATA_DIR, SEGMENTS_DIR, PROJECT_VERSION,
     SUPPORTED_TRANSCRIPTION_LANGUAGES, WHISPERX_LANGUAGE,
 )
 from i18n import t
@@ -199,13 +201,24 @@ def handle_demucs_run(denoise_choice, music_mode, engine, progress=gr.Progress()
 
     progress(0, desc="...")
 
+    state = {"i": 1, "total": len(raw_files)}
+
     def _cb(i, total, filename):
+        state["i"] = min(i + 1, total)
         progress(i / total, desc=f"({i}/{total}) {filename}")
 
+    def _stage(name, msg):
+        # Teilschritt-Meldung (Trennung/Denoise/Atem) im Fortschrittsbalken
+        progress((state["i"] - 1) / state["total"], desc=f"({state['i']}/{state['total']}) {name}: {msg}")
+
     process_fn = uvr_process_files if engine == "uvr" else demucs_process_files
-    results = process_fn(
-        raw_files, denoise=denoise_choice, music_mode=music_mode, progress_cb=_cb,
-    )
+    set_stage_callback(_stage)
+    try:
+        results = process_fn(
+            raw_files, denoise=denoise_choice, music_mode=music_mode, progress_cb=_cb,
+        )
+    finally:
+        set_stage_callback(None)
     lines = []
     for r in results:
         if r.success:
@@ -983,7 +996,7 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
             SETTINGS_ORDER = list(settings.SETTINGS_SPEC.keys())
             settings_inputs = {}
             settings_group_headers = {}
-            SETTINGS_GROUPS = ["segmentation", "music", "quality", "export"]
+            SETTINGS_GROUPS = ["segmentation", "music", "quality", "runs", "export"]
             grouped_names = {g: [] for g in SETTINGS_GROUPS}
             for _name, _spec in settings.SETTINGS_SPEC.items():
                 grouped_names[_spec[4]].append(_name)
@@ -1079,6 +1092,45 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                 reg(reset_btn, "value", "reset_btn")
             reset_log = gr.Textbox(label=t(DEFAULT_LANG, "reset_log_label"), lines=2, interactive=False)
             reg(reset_log, "label", "reset_log_label")
+
+            gr.Markdown("---")
+            runs_desc_md = gr.Markdown(t(DEFAULT_LANG, "runs_desc"))
+            reg(runs_desc_md, "value", "runs_desc")
+            with gr.Row():
+                run_dropdown = gr.Dropdown(
+                    choices=runs_mod.describe_runs(DATA_DIR), value=runs_mod.current_name(DATA_DIR),
+                    label=t(DEFAULT_LANG, "runs_dropdown_label"), scale=3,
+                )
+                reg(run_dropdown, "label", "runs_dropdown_label")
+                run_switch_btn = gr.Button(t(DEFAULT_LANG, "run_switch_btn"), size="sm", scale=1)
+                reg(run_switch_btn, "value", "run_switch_btn")
+                run_delete_btn = gr.Button(t(DEFAULT_LANG, "run_delete_btn"), size="sm", scale=1)
+                reg(run_delete_btn, "value", "run_delete_btn")
+            run_log = gr.Textbox(label=t(DEFAULT_LANG, "run_log_label"), lines=2, interactive=False)
+            reg(run_log, "label", "run_log_label")
+
+            def handle_run_switch(name):
+                if not name:
+                    return "-"
+                try:
+                    runs_mod.switch_run(DATA_DIR, name)
+                    return f"Aktiver Lauf: {name}"
+                except Exception as e:
+                    return f"Fehler: {e}"
+
+            def handle_run_delete(name):
+                if not name:
+                    return "-", gr.update()
+                try:
+                    runs_mod.delete_run(DATA_DIR, name)
+                    msg = f"Lauf gelöscht: {name}"
+                except Exception as e:
+                    msg = f"Fehler: {e}"
+                return msg, gr.update(choices=runs_mod.describe_runs(DATA_DIR), value=runs_mod.current_name(DATA_DIR))
+
+            run_switch_btn.click(fn=handle_run_switch, inputs=[run_dropdown], outputs=[run_log]).then(
+                fn=None, inputs=None, outputs=None, js=_RELOAD_JS)
+            run_delete_btn.click(fn=handle_run_delete, inputs=[run_dropdown], outputs=[run_log, run_dropdown])
 
     reset_btn.click(
         fn=handle_reset, inputs=[reset_confirm],
@@ -1178,11 +1230,23 @@ if __name__ == "__main__":
     def _reset_on_exit():
         # Läuft potenziell über mehrere Wege (atexit UND Signal-Handler) —
         # Flag verhindert doppeltes Ausführen/doppelte Log-Ausgabe.
+        # Seit 0.26.2 wird beim Beenden NICHTS mehr gelöscht: der aktive Lauf
+        # (data/runs/<Datum_Zeit>) bleibt erhalten und ist beim nächsten Start
+        # wieder da. Nur ein komplett leerer Lauf wird aufgeräumt.
         if _cleanup_done["done"]:
             return
         _cleanup_done["done"] = True
-        print("\nGUI wird beendet — setze alle Zwischenergebnisse zurück...")
-        print(reset_all())
+        try:
+            cur = runs_mod.runs_dir(DATA_DIR) / runs_mod.current_name(DATA_DIR)
+            if cur.exists() and not runs_mod.run_has_content(cur):
+                print("\nGUI wird beendet — aktiver Lauf ist leer, wird entfernt.")
+                runs_mod.current_link(DATA_DIR).unlink(missing_ok=True)
+                import shutil as _sh
+                _sh.rmtree(cur, ignore_errors=True)
+            else:
+                print(f"\nGUI wird beendet — Lauf {runs_mod.current_name(DATA_DIR)} bleibt erhalten.")
+        except Exception as e:
+            print(f"[runs] Aufräumen beim Beenden übersprungen ({e})")
 
     def _signal_handler(signum, frame):
         # atexit allein reicht nicht zuverlässig: Gradio/Uvicorn beenden den
@@ -1193,6 +1257,9 @@ if __name__ == "__main__":
         _reset_on_exit()
         sys.exit(0)
 
+    prune_old_runs()  # ältere Läufe über RUNS_KEEP hinaus entfernen
+    print(f"[runs] aktiver Lauf: {runs_mod.current_name(DATA_DIR)} "
+          f"({len(runs_mod.list_runs(DATA_DIR)) - 1} ältere(r) Lauf/Läufe in data/runs)", flush=True)
     atexit.register(_reset_on_exit)
     signal.signal(signal.SIGINT, _signal_handler)
     signal.signal(signal.SIGTERM, _signal_handler)

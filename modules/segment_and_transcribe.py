@@ -243,6 +243,7 @@ def _build_clip_ranges(
     silence_gap: float,
     comma_min_gap: float,
     gap_fn=None,
+    max_chars: int = 200,
 ) -> list[tuple[int, int]]:
     """Wort-Index-Bereiche der Clips. gap_fn(k) -> Pausenlänge (s) im Audio
     zwischen Wort k und k+1 (siehe _acoustic_gap); ohne gap_fn wird die
@@ -264,8 +265,11 @@ def _build_clip_ranges(
     i = 0
     while i < n:
         last = i
-        while last + 1 < n and words[last + 1]["end"] - words[i]["start"] <= max_duration:
+        chars = len(words[i]["text"].strip())
+        while (last + 1 < n and words[last + 1]["end"] - words[i]["start"] <= max_duration
+               and chars + 1 + len(words[last + 1]["text"].strip()) <= max_chars):
             last += 1
+            chars += 1 + len(words[last]["text"].strip())
         if last == n - 1:
             ranges.append((i, n - 1))
             break
@@ -325,6 +329,10 @@ _MIN_WORD_DUR_S = 0.04
 # (whisperX-Zeiten sind verspätet); begrenzt durch die Wortdauer.
 _PAUSE_SEARCH_BACK_MAX_S = 0.30
 _PAUSE_SEARCH_BACK_MIN_S = 0.15
+# Kurzer Einbruch (< 150 ms), nach dem das gemeldete Wortende noch > 60 ms später
+# liegt = Verschlussphase im Wort, keine Wortgrenze (0.26.2).
+_INWORD_DIP_MAX_S = 0.15
+_INWORD_TAIL_MIN_S = 0.06
 
 
 @dataclass
@@ -551,6 +559,17 @@ def _resolve_boundary(ctx: _BoundaryCtx, left, right, adjacent: bool = True):
         start_p = _find_start_pause(ctx, r_start)
         if end_p is not None and start_p is not None and end_p == start_p:
             a, b = end_p
+            if (b - a) < _INWORD_DIP_MAX_S and (l_end - b) > _INWORD_TAIL_MIN_S:
+                # Kurze "Pause", NACH der das gemeldete Wortende noch deutlich
+                # Sprache sieht: Verschlussphase im Wort ("beschlagnahm|t",
+                # Praxistest 0.26.0: Clip endete vor dem "t"). Nicht dort
+                # schneiden, sondern wie an einer pausenlosen Naht NACH dem
+                # Wortrest.
+                c = _shared_cut(ctx, l_end, l_dur, r_start, r_dur)
+                ctx.notes.append(f"Kurze Pause {a:.3f}-{b:.3f} ({(b - a) * 1000:.0f} ms) liegt "
+                                 f"{(l_end - b) * 1000:.0f} ms vor dem Wortende {l_end:.3f} (Verschlussphase im "
+                                 f"Wort) -> Schnitt stattdessen bei {c:.3f}")
+                return c, c, "cut"
             half = (b - a) / 2.0
             e = a + min(pad, half)
             s = b - min(pad, half)

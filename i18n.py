@@ -17,8 +17,7 @@ STRINGS = {
         "input_language_label": "Sprache der Eingangs-Audios",
         "settings_snapshot_desc": (
             "**Snapshot**: sichert den aktuellen `data/`-Stand versioniert, unabhängig "
-            "vom Reset (auch der automatische Reset beim Schließen der GUI rührt "
-            "Snapshots nicht an). **Wiederherstellen** ersetzt den aktuellen Stand "
+            "vom Reset (Reset und Läufe rühren Snapshots nicht an). **Wiederherstellen** ersetzt den aktuellen Stand "
             "komplett durch den gewählten Snapshot."
         ),
         "snapshot_label_placeholder": "z.B. 'erste_10_kapitel'",
@@ -28,7 +27,7 @@ STRINGS = {
         "snapshot_restore_btn": "⏪ Wiederherstellen",
         "snapshot_delete_btn": "🗑️ Löschen",
         "snapshot_log_label": "Snapshot-Log",
-        "reset_confirm_label": "Ja, alle Zwischenergebnisse löschen",
+        "reset_confirm_label": "Ja, neuen Lauf beginnen (bisheriger Lauf bleibt gemäß Einstellung erhalten)",
         "reset_btn": "Zurücksetzen",
         "reset_log_label": "Reset-Log",
         "tab1_title": "1. Import",
@@ -172,12 +171,20 @@ STRINGS = {
         ),
         "settings_group_general": "Allgemein",
         "settings_group_data": "Daten: Snapshots & Zurücksetzen",
-        "big_reset_desc": "**Neu anfangen**: löscht alle Zwischenergebnisse (Import, Music/Noise, Clips, Export) und setzt die Oberfläche komplett zurück (alle Felder, Player, Sprechername). Danach geht es mit Tab 1 weiter. Einstellungen und Snapshots bleiben erhalten.",
+        "big_reset_desc": "**Neu anfangen**: beginnt einen neuen, leeren Lauf (der bisherige bleibt in `data/runs` erhalten, siehe Einstellungen) und setzt die Oberfläche komplett zurück (alle Felder, Player, Sprechername). Danach geht es mit Tab 1 weiter.",
         "big_reset_btn": "🔄 Reset und Neustart",
         "big_reset_ask": "**Vorher einen Snapshot des aktuellen Stands erstellen?** (Snapshots lassen sich in den Einstellungen wiederherstellen.)",
         "big_reset_yes_btn": "📸 Snapshot erstellen, dann zurücksetzen",
         "big_reset_no_btn": "Ohne Snapshot zurücksetzen",
         "big_reset_cancel_btn": "Abbrechen",
+        "settings_group_runs": "Läufe (data/runs)",
+        "runs_desc": "Jeder Durchgang liegt in einem eigenen Ordner `data/runs/<Datum_Zeit>/`. **Reset** legt einen neuen, leeren Lauf an; der bisherige bleibt als automatischer Snapshot erhalten (Anzahl: Einstellung „Behaltene ältere Läufe“). Hier kannst du einen älteren Lauf wieder aktivieren oder löschen. Beim Beenden der GUI wird nichts mehr gelöscht — der Lauf ist beim nächsten Start wieder da.",
+        "runs_dropdown_label": "Läufe",
+        "run_switch_btn": "⏪ Aktivieren",
+        "run_delete_btn": "🗑️ Löschen",
+        "run_log_label": "Lauf-Log",
+        "setting_RUNS_KEEP_label": "Behaltene ältere Läufe",
+        "setting_RUNS_KEEP_info": "Wie viele ältere Läufe (data/runs) nach einem Reset oder beim Start aufbewahrt werden; ältere werden gelöscht. 0 = alter Lauf wird sofort gelöscht (wie das frühere Zurücksetzen). Achtung: jeder Lauf belegt so viel Platz wie seine Audiodateien.",
         "settings_group_segmentation": "Segmentierung (Tab 3)",
         "settings_group_music": "Music/Noise Removal (Tab 2)",
         "settings_group_quality": "Qualitäts-Schwellwerte (Tab 4)",
@@ -259,8 +266,7 @@ STRINGS = {
         "input_language_label": "Input audio language",
         "settings_snapshot_desc": (
             "**Snapshot**: saves the current `data/` state as a version, independent "
-            "of Reset (the automatic reset on closing the GUI doesn't touch "
-            "snapshots). **Restore** completely replaces the current state "
+            "of Reset (reset and runs don't touch snapshots). **Restore** completely replaces the current state "
             "with the selected snapshot."
         ),
         "snapshot_label_placeholder": "e.g. 'first_10_chapters'",
@@ -270,7 +276,7 @@ STRINGS = {
         "snapshot_restore_btn": "⏪ Restore",
         "snapshot_delete_btn": "🗑️ Delete",
         "snapshot_log_label": "Snapshot log",
-        "reset_confirm_label": "Yes, delete all intermediate results",
+        "reset_confirm_label": "Yes, start a new run (previous run is kept according to the setting)",
         "reset_btn": "Reset",
         "reset_log_label": "Reset log",
         "tab1_title": "1. Import",
@@ -412,12 +418,20 @@ STRINGS = {
         ),
         "settings_group_general": "General",
         "settings_group_data": "Data: snapshots & reset",
-        "big_reset_desc": "**Start over**: deletes all intermediate results (import, music/noise, clips, export) and fully resets the interface (all fields, player, speaker name). You then continue with Tab 1. Settings and snapshots are kept.",
+        "big_reset_desc": "**Start over**: begins a new, empty run (the previous one stays in `data/runs`, see Settings) and fully resets the interface (all fields, player, speaker name). You then continue with Tab 1.",
         "big_reset_btn": "🔄 Reset and restart",
         "big_reset_ask": "**Create a snapshot of the current state first?** (Snapshots can be restored in the Settings tab.)",
         "big_reset_yes_btn": "📸 Create snapshot, then reset",
         "big_reset_no_btn": "Reset without snapshot",
         "big_reset_cancel_btn": "Cancel",
+        "settings_group_runs": "Runs (data/runs)",
+        "runs_desc": "Every pass lives in its own folder `data/runs/<date_time>/`. **Reset** starts a new, empty run; the previous one is kept as an automatic snapshot (how many: setting “Older runs to keep”). Here you can re-activate or delete an older run. Closing the GUI no longer deletes anything — the run is still there at the next start.",
+        "runs_dropdown_label": "Runs",
+        "run_switch_btn": "⏪ Activate",
+        "run_delete_btn": "🗑️ Delete",
+        "run_log_label": "Run log",
+        "setting_RUNS_KEEP_label": "Older runs to keep",
+        "setting_RUNS_KEEP_info": "How many older runs (data/runs) are kept after a reset or at start; older ones are deleted. 0 = the old run is deleted immediately (like the former reset). Note: each run takes as much space as its audio files.",
         "settings_group_segmentation": "Segmentation (Tab 3)",
         "settings_group_music": "Music/Noise Removal (Tab 2)",
         "settings_group_quality": "Quality thresholds (Tab 4)",

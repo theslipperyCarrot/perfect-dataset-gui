@@ -9,6 +9,7 @@ Speichern — ist Engine-unabhängig und lebt deshalb hier statt doppelt in
 demucs_separation.py und uvr_separation.py.
 """
 import sys
+import time
 from pathlib import Path
 from dataclasses import dataclass
 
@@ -19,6 +20,32 @@ import librosa
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from config import PROCESSED_DIR, WORKING_SAMPLE_RATE
 from modules import settings
+
+# Rückmeldung während Tab 2 (0.26.2): jede Stufe schreibt eine Zeile ins Log und
+# meldet sich optional bei der GUI (Fortschrittsbalken-Text). Vorher war bei
+# längeren Dateien über Minuten nichts zu sehen.
+_stage_cb = None
+_stage_t0 = {}
+
+
+def set_stage_callback(cb):
+    """cb(dateiname, meldung) oder None."""
+    global _stage_cb
+    _stage_cb = cb
+
+
+def log_stage(name: str, msg: str, start: bool = False):
+    """Eine Statuszeile `[tab2] <Datei>: <Meldung> (+X s seit Dateistart)`."""
+    now = time.time()
+    if start or name not in _stage_t0:
+        _stage_t0[name] = now
+    print(f"[tab2] {name}: {msg} (+{now - _stage_t0[name]:.0f} s)", flush=True)
+    if _stage_cb:
+        try:
+            _stage_cb(name, msg)
+        except Exception:
+            pass
+
 
 SILENCE_RMS_THRESHOLD = 1e-4  # ~ -80 dBFS; deutlich unter jeder normalen Sprachaufnahme
 
@@ -251,6 +278,7 @@ def finalize_vocals(
         )
 
     if denoise:
+        log_stage(raw_path.name, "Denoise (DeepFilterNet) läuft ...")
         from modules.denoise import denoise_file
         DEMUCS_TMP_DIR = PROCESSED_DIR / "_demucs_tmp"
         DEMUCS_TMP_DIR.mkdir(parents=True, exist_ok=True)
@@ -260,6 +288,7 @@ def finalize_vocals(
         denoised_path = DEMUCS_TMP_DIR / f"{raw_path.stem}_denoised.wav"
         denoise_file(tmp_in, denoised_path)
         vocals_audio, sr = sf.read(str(denoised_path))
+        log_stage(raw_path.name, "Denoise fertig")
 
         rms_after_denoise = _rms(np.asarray(vocals_audio))
         if rms_after_denoise < SILENCE_RMS_THRESHOLD:
@@ -282,6 +311,7 @@ def finalize_vocals(
     if atten_db > 0:
         from modules import breath_detect
         from modules.breath_reduce import reduce_breaths
+        log_stage(raw_path.name, "Atemerkennung (Respiro-en) läuft ...")
         vocals_audio = np.asarray(vocals_audio, dtype=np.float32)
         breaths = breath_detect.detect_safe(vocals_audio, target_sr)
         vocals_audio, n_br, br_s, mode = reduce_breaths(
@@ -297,6 +327,7 @@ def finalize_vocals(
 
     target_path = PROCESSED_DIR / f"{raw_path.stem}.wav"
     sf.write(str(target_path), vocals_audio, target_sr, subtype="PCM_16")
+    log_stage(raw_path.name, "fertig gespeichert")
 
     return DemucsResult(str(raw_path), str(target_path), True, info=info)
 

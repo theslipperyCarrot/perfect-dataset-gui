@@ -1,38 +1,33 @@
 """
-Reset: löscht alle Zwischenergebnisse (Raw/Processed/Segments/Export),
-damit man mit einem sauberen Stand neu anfangen kann. Bleibt bestehen
-über GUI-Neustarts hinweg (Daten liegen auf der Platte), deswegen
-braucht es einen expliziten Reset-Button statt automatischem Löschen
-beim Beenden.
+Reset (seit 0.26.2): statt die Zwischenergebnisse zu LÖSCHEN, wird ein neuer,
+leerer Lauf (data/runs/<Datum_Zeit>/) angelegt und aktiv geschaltet. Der bisherige
+Lauf bleibt als "automatischer Snapshot" erhalten und lässt sich in den
+Einstellungen wieder aktivieren. Wie viele ältere Läufe aufbewahrt werden,
+steuert die Einstellung RUNS_KEEP (0 = ältere sofort löschen, wie früher).
+Ein bisher aktiver LEERER Lauf wird beim Anlegen des neuen entfernt.
 """
 import sys
 from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
-from config import RAW_DIR, PROCESSED_DIR, SEGMENTS_DIR, EXPORT_DIR
-
-RESET_DIRS = {
-    "Import (raw)": RAW_DIR,
-    "Music/Noise Removal (processed)": PROCESSED_DIR,
-    "Segmentierung (segments + manifest)": SEGMENTS_DIR,
-    "Export": EXPORT_DIR,
-}
+from config import DATA_DIR
+from modules import runs, settings
 
 
 def reset_all() -> str:
-    """Löscht den Inhalt aller Pipeline-Verzeichnisse (nicht die Verzeichnisse
-    selbst). Gibt eine kurze Zusammenfassung zurück."""
-    lines = []
-    for label, d in RESET_DIRS.items():
-        count = 0
-        for item in sorted(d.rglob("*"), reverse=True):  # Dateien vor Ordnern
-            if item.is_file():
-                item.unlink()
-                count += 1
-            elif item.is_dir():
-                try:
-                    item.rmdir()
-                except OSError:
-                    pass  # nicht leer (sollte nicht vorkommen) -> überspringen
-        lines.append(f"{label}: {count} Datei(en) gelöscht")
+    """Neuer Lauf. Gibt eine kurze Zusammenfassung zurück."""
+    keep = int(settings.get("RUNS_KEEP"))
+    old = runs.current_name(DATA_DIR)
+    old_has = bool(old) and runs.run_has_content(runs.runs_dir(DATA_DIR) / old)
+    name = runs.new_run(DATA_DIR, keep_old=keep)
+    lines = [f"Neuer Lauf: {name}"]
+    if old_has:
+        if old in runs.list_runs(DATA_DIR):
+            lines.append(f"Bisheriger Lauf bleibt erhalten: {old}")
+        else:
+            lines.append(f"Bisheriger Lauf gelöscht (RUNS_KEEP={keep}): {old}")
     return "\n".join(lines)
+
+
+def prune_old_runs() -> list:
+    return runs.prune(DATA_DIR, int(settings.get("RUNS_KEEP")))

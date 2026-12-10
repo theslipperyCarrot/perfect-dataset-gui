@@ -64,6 +64,8 @@ SETTINGS_SPEC = {
     # --- Qualitäts-Schwellwerte (Tab 4) ---
     "NISQA_MOS_RED_THRESHOLD": (config.NISQA_MOS_RED_THRESHOLD, 1.0, 5.0, 0.1, "quality", 1),
     "ASR_CONFIDENCE_RED_THRESHOLD": (config.ASR_CONFIDENCE_RED_THRESHOLD, 0.0, 1.0, 0.05, "quality", 2),
+    # --- Läufe (data/runs) ---
+    "RUNS_KEEP": (config.RUNS_KEEP, 0, 20, 1, "runs", 0),
     # --- Export (Tab 5) ---
     "TARGET_LUFS": (config.TARGET_LUFS, -36.0, -10.0, 0.5, "export", 1),
 }

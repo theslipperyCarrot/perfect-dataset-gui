@@ -1,5 +1,5 @@
 """
-Snapshots: sichert den aktuellen data/-Stand (Import/Processed/Segments/
+Snapshots: sichert den aktiven Lauf (data/current) (Import/Processed/Segments/
 Export) in einen eigenen Ordner unter snapshots/, damit man bei Problemen
 zu einem genau definierten Punkt zurückspringen kann. Jeder Snapshot wird
 mit der aktuellen PROJECT_VERSION getaggt, damit klar ist, mit welchem

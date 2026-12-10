@@ -104,10 +104,13 @@ and opens the GUI at `http://127.0.0.1:7860`. On error, the terminal window
 stays open (even when started via double-click) so the message stays
 readable.
 
-To stop: `Ctrl+C` in the terminal — this automatically clears all
-intermediate results (`data/`) for a clean restart. Save important
-intermediate states beforehand via the **Snapshot** button in the Settings tab (there is also a **Reset and restart** button at the end of Tab 5)
-if you want to keep them.
+To stop: `Ctrl+C` in the terminal. Nothing is deleted any more: every pass
+lives in its own folder `data/runs/<date_time>/` (`data/current` points to the
+active one) and is still there at the next start. **Reset** (Settings tab, or
+the **Reset and restart** button at the end of Tab 5) starts a new empty run;
+older runs are kept according to the setting *Older runs to keep* and can be
+re-activated in the Settings tab. Use **Snapshot** (Settings tab) for
+permanent backups.
 
 ## Configuration
 
@@ -255,10 +258,13 @@ Startet alle Server (NISQA + Denoise im Hintergrund, dann die Haupt-GUI) und
 Terminal-Fenster offen (auch bei Start per Doppelklick), damit die Meldung
 lesbar ist.
 
-Zum Beenden: `Strg+C` im Terminal — das leert automatisch alle
-Zwischenergebnisse (`data/`) für einen sauberen Neustart. Wichtige
-Zwischenstände vorher über den **Snapshot**-Button im Tab „Einstellungen“ (am Ende von Tab 5 gibt es außerdem **Reset und Neustart**)
-sichern, falls sie erhalten bleiben sollen.
+Zum Beenden: `Strg+C` im Terminal. Es wird nichts mehr gelöscht: jeder
+Durchgang liegt in einem eigenen Ordner `data/runs/<Datum_Zeit>/` (`data/current`
+zeigt auf den aktiven) und ist beim nächsten Start wieder da. **Zurücksetzen**
+(Tab „Einstellungen“ oder **Reset und Neustart** am Ende von Tab 5) beginnt
+einen neuen, leeren Lauf; ältere Läufe bleiben gemäß der Einstellung
+*Behaltene ältere Läufe* erhalten und lassen sich im Tab „Einstellungen“ wieder
+aktivieren. Für dauerhafte Sicherungen den **Snapshot** (Tab „Einstellungen“) nutzen.
 
 ## Konfiguration
 

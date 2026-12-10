@@ -26,7 +26,7 @@ import librosa
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from config import PROCESSED_DIR, WORKING_SAMPLE_RATE, SEPARATOR_SERVER_URL, SEPARATOR_MODEL
 from modules.separation_common import (
-    DemucsResult, finalize_vocals, truncate_output, list_processed_files,  # noqa: F401 (Re-Export für app.py)
+    DemucsResult, finalize_vocals, truncate_output, list_processed_files, log_stage,  # noqa: F401 (Re-Export für app.py)
     find_active_regions, build_active_only_buffer, reassemble_from_active,
 )
 
@@ -119,7 +119,9 @@ def process_file(
       entfernen statt die Trennung dort zu behalten
     """
     try:
+        log_stage(raw_path.name, "Trennung (UVR) läuft — bei langen Dateien mehrere Minuten ...", start=True)
         vocals_audio, other_audio, sr, skip_fraction = _separate_all(raw_path)
+        log_stage(raw_path.name, "Trennung (UVR) fertig")
         pre_info = f"{skip_fraction * 100:.0f}% als Stille übersprungen" if skip_fraction > 0.01 else ""
         return finalize_vocals(
             raw_path, vocals_audio, other_audio, sr,
