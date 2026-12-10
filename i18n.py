@@ -42,10 +42,11 @@ STRINGS = {
         "log_label": "Log",
         "raw_table_label": "Importierte Rohdateien",
         "file_col": "Datei",
-        "tab2_title": "2. Music/Noise Removal",
+        "tab2_title": "2. Audio bereinigen",
         "tab2_desc": (
-            "Entfernt Musik/Hintergrundgeräusche aus allen importierten "
-            "Rohdateien — wahlweise per Demucs oder per UVR (audio-separator). "
+            "Bereinigt alle importierten Rohdateien: Musik/Hintergrund entfernen "
+            "(wahlweise per Demucs oder UVR/audio-separator), Rauschen entfernen "
+            "(DeepFilterNet) und Atemzüge absenken — jeder Schritt einzeln wählbar. "
             "Läuft auf GPU deutlich schneller. "
             "(Braucht FFmpeg als Systemabhängigkeit: `sudo apt install ffmpeg`, "
             "falls noch nicht vorhanden.)"
@@ -72,7 +73,12 @@ STRINGS = {
             "höhere Datensatz-Qualität, aber ggf. weniger Material."
         ),
         "denoise_checkbox_label": "Zusätzliches Denoising (DeepFilterNet)",
-        "demucs_btn": "Musik/Rauschen entfernen",
+        "steps_label": "Was soll erledigt werden?",
+        "steps_info": "Alles Angehakte läuft nacheinander pro Datei. Abgewählte Schritte werden übersprungen (z.B. nur Atem absenken bei einer schon sauberen Aufnahme). Der Atem-Schritt nutzt die Werte aus den Einstellungen (Standard 20 dB); Tab 3 behandelt Atem unabhängig davon nach der Einstellung „Atemzüge absenken“ (0 = auch dort aus).",
+        "step_separate": "Musik/Hintergrund entfernen (Trenn-Engine unten)",
+        "step_denoise": "Rauschen entfernen (DeepFilterNet)",
+        "step_breath": "Atemzüge absenken (Respiro-en)",
+        "demucs_btn": "Audio bereinigen",
         "processed_table_label": "Bereinigte Dateien (data/processed)",
         "tab3_title": "3. Segmentierung + Transkription",
         "tab3_desc": (
@@ -186,7 +192,7 @@ STRINGS = {
         "setting_RUNS_KEEP_label": "Behaltene ältere Läufe",
         "setting_RUNS_KEEP_info": "Wie viele ältere Läufe (data/runs) nach einem Reset oder beim Start aufbewahrt werden; ältere werden gelöscht. 0 = alter Lauf wird sofort gelöscht (wie das frühere Zurücksetzen). Achtung: jeder Lauf belegt so viel Platz wie seine Audiodateien.",
         "settings_group_segmentation": "Segmentierung (Tab 3)",
-        "settings_group_music": "Music/Noise Removal (Tab 2)",
+        "settings_group_music": "Audio bereinigen (Tab 2)",
         "settings_group_quality": "Qualitäts-Schwellwerte (Tab 4)",
         "settings_group_export": "Export (Tab 5)",
         "settings_save_btn": "💾 Speichern",
@@ -291,7 +297,7 @@ STRINGS = {
         "log_label": "Log",
         "raw_table_label": "Imported raw files",
         "file_col": "File",
-        "tab2_title": "2. Music/Noise Removal",
+        "tab2_title": "2. Clean audio",
         "tab2_desc": (
             "Removes music/background noise from all imported raw files — "
             "either via Demucs or via UVR (audio-separator). "
@@ -321,7 +327,12 @@ STRINGS = {
             "— higher dataset quality, but possibly less material."
         ),
         "denoise_checkbox_label": "Additional denoising (DeepFilterNet)",
-        "demucs_btn": "Remove music/noise",
+        "steps_label": "What should be done?",
+        "steps_info": "Everything ticked runs in sequence per file. Unticked steps are skipped (e.g. only attenuate breaths on an already clean recording). The breath step uses the values from Settings (default 20 dB); Tab 3 handles breaths independently according to the setting “Attenuate breaths” (0 = off there too).",
+        "step_separate": "Remove music/background (separation engine below)",
+        "step_denoise": "Remove noise (DeepFilterNet)",
+        "step_breath": "Attenuate breaths (Respiro-en)",
+        "demucs_btn": "Clean audio",
         "processed_table_label": "Cleaned files (data/processed)",
         "tab3_title": "3. Segmentation + Transcription",
         "tab3_desc": (
@@ -433,7 +444,7 @@ STRINGS = {
         "setting_RUNS_KEEP_label": "Older runs to keep",
         "setting_RUNS_KEEP_info": "How many older runs (data/runs) are kept after a reset or at start; older ones are deleted. 0 = the old run is deleted immediately (like the former reset). Note: each run takes as much space as its audio files.",
         "settings_group_segmentation": "Segmentation (Tab 3)",
-        "settings_group_music": "Music/Noise Removal (Tab 2)",
+        "settings_group_music": "Clean audio (Tab 2)",
         "settings_group_quality": "Quality thresholds (Tab 4)",
         "settings_group_export": "Export (Tab 5)",
         "settings_save_btn": "💾 Save",

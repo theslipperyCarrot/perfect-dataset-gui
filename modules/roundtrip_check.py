@@ -16,7 +16,6 @@ zu segment_and_transcribe.py seit 0.20.7) — GPU-Speicher wird beim Beenden
 garantiert freigegeben, unabhängig davon was faster-whisper/CTranslate2
 intern an Speicher gecacht halten.
 """
-import difflib
 import json
 import sys
 from pathlib import Path
@@ -84,19 +83,12 @@ def transcribe_and_score(clip_path: Path, expected_text: str, language: str = WH
             # Werte. Multiplikation erhält die Rangfolge zwischen Clips,
             # straft Rand-Fehler aber weiterhin klar genug ab, um unter
             # der Standard-Warnschwelle zu landen.
-            # Seit 0.26.2 abgestuft: ein Rand-Wort, das dem erwarteten nur
-            # ÄHNLICH geschrieben ist (Erkennungsfehler wie "Grönland" ->
-            # "Grünland", "verstießen" -> "verschließen", Audio einwandfrei),
-            # wird milder abgewertet (x0.8) als ein wirklich abweichendes
-            # Rand-Wort (x0.5, typisch für fehlende/zusätzliche Wörter oder
-            # angeschnittene Wörter, die die Erkennung anders ergänzt).
-            factors = []
-            for ref_w, hyp_w in ((ref_words[0], hyp_words[0]), (ref_words[-1], hyp_words[-1])):
-                if ref_w != hyp_w:
-                    similar = difflib.SequenceMatcher(None, ref_w, hyp_w).ratio() >= 0.7
-                    factors.append(0.8 if similar else 0.5)
-            if factors:
-                score = score * min(factors)  # einmal, der schlechtere Rand zählt
+            # (0.26.2 milderte den Abzug bei ähnlich geschriebenen Rand-Wörtern ab —
+            # in 0.26.3 zurückgenommen: dadurch wurde ein tatsächlich abgeschnittenes
+            # Ende grün. Qualität vor Menge: lieber ein paar Fehlalarme prüfen.)
+            boundary_mismatch = ref_words[0] != hyp_words[0] or ref_words[-1] != hyp_words[-1]
+            if boundary_mismatch:
+                score = score * 0.5
 
         score = round(score, 3)
         if score < 0.95:

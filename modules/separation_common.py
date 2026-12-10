@@ -245,7 +245,7 @@ def reassemble_from_active(
 def finalize_vocals(
     raw_path: Path, vocals_audio: np.ndarray, other_audio: np.ndarray, sr: int,
     target_sr: int = WORKING_SAMPLE_RATE, denoise: bool = True,
-    music_mode: str = "remove_music", pre_info: str = "",
+    music_mode: str = "remove_music", pre_info: str = "", breath: bool = None,
 ) -> DemucsResult:
     """Gemeinsamer Rest der Pipeline nach der reinen Trennung: Musik-Abschnitte
     optional herausschneiden, Stille-Sicherheitschecks, optionales Denoising,
@@ -308,6 +308,10 @@ def finalize_vocals(
     # ziehen / durch Raumton ersetzen — NACH dem Resampling, auf dem Endformat.
     from modules import settings
     atten_db = settings.get("BREATH_REDUCE_DB")
+    if breath is True and atten_db <= 0:
+        atten_db = 20.0  # in Tab 2 ausdrücklich angehakt, Einstellung steht auf 0 -> Richtwert
+    elif breath is False:
+        atten_db = 0.0
     if atten_db > 0:
         from modules import breath_detect
         from modules.breath_reduce import reduce_breaths
@@ -330,6 +334,17 @@ def finalize_vocals(
     log_stage(raw_path.name, "fertig gespeichert")
 
     return DemucsResult(str(raw_path), str(target_path), True, info=info)
+
+
+def passthrough_audio(raw_path: Path) -> tuple:
+    """Ohne Trennung (Schritt in Tab 2 abgewählt): Rohdatei unverändert als
+    "Vocals" weiterreichen (Tab 1 hat sie schon auf Mono/Arbeits-Samplerate
+    gebracht). Gibt (vocals, other, sr, skip_fraction) wie _separate_all zurück."""
+    audio, sr = sf.read(str(raw_path))
+    if audio.ndim > 1:
+        audio = audio.mean(axis=1)
+    audio = np.asarray(audio, dtype=np.float32)
+    return audio, np.zeros_like(audio), sr, 0.0
 
 
 def truncate_output(text: str, head: int = 800, tail: int = 1200) -> str:

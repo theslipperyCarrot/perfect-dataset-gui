@@ -32,7 +32,7 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 from config import PROCESSED_DIR, WORKING_SAMPLE_RATE
 from modules.torchaudio_compat import ensure_patched as ensure_torchaudio_compat
 from modules.separation_common import (
-    DemucsResult, finalize_vocals, truncate_output, list_processed_files, log_stage,  # noqa: F401 (Re-Export für app.py)
+    DemucsResult, finalize_vocals, truncate_output, list_processed_files, log_stage, passthrough_audio,  # noqa: F401 (Re-Export für app.py)
     find_active_regions, build_active_only_buffer, reassemble_from_active,
 )
 
@@ -109,7 +109,7 @@ def _separate_all(raw_path: Path) -> tuple:
 
 def process_file(
     raw_path: Path, target_sr: int = WORKING_SAMPLE_RATE, denoise: bool = True,
-    music_mode: str = "remove_music",
+    music_mode: str = "remove_music", separate: bool = True, breath: bool = None,
 ) -> DemucsResult:
     """music_mode:
     - 'remove_music': Musik/Rauschen aus der Sprachspur heraustrennen (Standard)
@@ -117,16 +117,19 @@ def process_file(
       entfernen statt die Trennung dort zu behalten
     """
     try:
-        log_stage(raw_path.name, "Trennung (Demucs) läuft — bei langen Dateien mehrere Minuten ...", start=True)
-        stems, vocals_sr, skip_fraction = _separate_all(raw_path)
-        vocals_audio = stems["vocals"]
-        other_audio = sum(a for name, a in stems.items() if name != "vocals")
+        log_stage(raw_path.name, "Trennung (Demucs) läuft — bei langen Dateien mehrere Minuten ..." if separate else "Trennung übersprungen (abgewählt)", start=True)
+        if separate:
+            stems, vocals_sr, skip_fraction = _separate_all(raw_path)
+            vocals_audio = stems["vocals"]
+            other_audio = sum(a for name, a in stems.items() if name != "vocals")
+        else:
+            vocals_audio, other_audio, vocals_sr, skip_fraction = passthrough_audio(raw_path)
 
-        log_stage(raw_path.name, "Trennung (Demucs) fertig")
+        log_stage(raw_path.name, "Trennung (Demucs) fertig" if separate else "weiter ohne Trennung")
         pre_info = f"{skip_fraction * 100:.0f}% als Stille übersprungen" if skip_fraction > 0.01 else ""
         return finalize_vocals(
             raw_path, vocals_audio, other_audio, vocals_sr,
-            target_sr=target_sr, denoise=denoise, music_mode=music_mode, pre_info=pre_info,
+            target_sr=target_sr, denoise=denoise, music_mode=music_mode, pre_info=pre_info, breath=breath,
         )
     except Exception as e:
         return DemucsResult(str(raw_path), "", False, truncate_output(str(e)))
@@ -153,7 +156,7 @@ def _release_separator():
 
 def process_files(
     raw_paths: list, target_sr: int = WORKING_SAMPLE_RATE, denoise: bool = True,
-    music_mode: str = "remove_music", progress_cb=None,
+    music_mode: str = "remove_music", progress_cb=None, separate: bool = True, breath: bool = None,
 ) -> list:
     """progress_cb(index_1_based, total, filename) wird nach jeder Datei aufgerufen,
     damit die GUI einen Fortschrittsbalken anzeigen kann."""
@@ -161,7 +164,8 @@ def process_files(
     total = len(raw_paths)
     try:
         for i, p in enumerate(raw_paths, start=1):
-            results.append(process_file(p, target_sr=target_sr, denoise=denoise, music_mode=music_mode))
+            results.append(process_file(p, target_sr=target_sr, denoise=denoise, music_mode=music_mode,
+                                        separate=separate, breath=breath))
             if progress_cb:
                 progress_cb(i, total, p.name)
     finally:

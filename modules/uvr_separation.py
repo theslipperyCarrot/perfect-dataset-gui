@@ -26,7 +26,7 @@ import librosa
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from config import PROCESSED_DIR, WORKING_SAMPLE_RATE, SEPARATOR_SERVER_URL, SEPARATOR_MODEL
 from modules.separation_common import (
-    DemucsResult, finalize_vocals, truncate_output, list_processed_files, log_stage,  # noqa: F401 (Re-Export für app.py)
+    DemucsResult, finalize_vocals, truncate_output, list_processed_files, log_stage, passthrough_audio,  # noqa: F401 (Re-Export für app.py)
     find_active_regions, build_active_only_buffer, reassemble_from_active,
 )
 
@@ -111,7 +111,7 @@ def _separate_all(raw_path: Path, timeout: float = 600.0) -> tuple:
 
 def process_file(
     raw_path: Path, target_sr: int = WORKING_SAMPLE_RATE, denoise: bool = True,
-    music_mode: str = "remove_music",
+    music_mode: str = "remove_music", separate: bool = True, breath: bool = None,
 ) -> DemucsResult:
     """music_mode:
     - 'remove_music': Musik/Rauschen aus der Sprachspur heraustrennen (Standard)
@@ -119,13 +119,16 @@ def process_file(
       entfernen statt die Trennung dort zu behalten
     """
     try:
-        log_stage(raw_path.name, "Trennung (UVR) läuft — bei langen Dateien mehrere Minuten ...", start=True)
-        vocals_audio, other_audio, sr, skip_fraction = _separate_all(raw_path)
-        log_stage(raw_path.name, "Trennung (UVR) fertig")
+        log_stage(raw_path.name, "Trennung (UVR) läuft — bei langen Dateien mehrere Minuten ..." if separate else "Trennung übersprungen (abgewählt)", start=True)
+        if separate:
+            vocals_audio, other_audio, sr, skip_fraction = _separate_all(raw_path)
+        else:
+            vocals_audio, other_audio, sr, skip_fraction = passthrough_audio(raw_path)
+        log_stage(raw_path.name, "Trennung (UVR) fertig" if separate else "weiter ohne Trennung")
         pre_info = f"{skip_fraction * 100:.0f}% als Stille übersprungen" if skip_fraction > 0.01 else ""
         return finalize_vocals(
             raw_path, vocals_audio, other_audio, sr,
-            target_sr=target_sr, denoise=denoise, music_mode=music_mode, pre_info=pre_info,
+            target_sr=target_sr, denoise=denoise, music_mode=music_mode, pre_info=pre_info, breath=breath,
         )
     except requests.exceptions.ConnectionError:
         return DemucsResult(
@@ -139,14 +142,15 @@ def process_file(
 
 def process_files(
     raw_paths: list, target_sr: int = WORKING_SAMPLE_RATE, denoise: bool = True,
-    music_mode: str = "remove_music", progress_cb=None,
+    music_mode: str = "remove_music", progress_cb=None, separate: bool = True, breath: bool = None,
 ) -> list:
     """progress_cb(index_1_based, total, filename) wird nach jeder Datei aufgerufen,
     damit die GUI einen Fortschrittsbalken anzeigen kann."""
     results = []
     total = len(raw_paths)
     for i, p in enumerate(raw_paths, start=1):
-        results.append(process_file(p, target_sr=target_sr, denoise=denoise, music_mode=music_mode))
+        results.append(process_file(p, target_sr=target_sr, denoise=denoise, music_mode=music_mode,
+                                        separate=separate, breath=breath))
         if progress_cb:
             progress_cb(i, total, p.name)
     return results

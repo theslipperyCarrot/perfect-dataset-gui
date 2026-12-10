@@ -194,11 +194,17 @@ def _processed_table_rows():
     return [[i + 1, f.name, False] for i, f in enumerate(files)]
 
 
-def handle_demucs_run(denoise_choice, music_mode, engine, progress=gr.Progress()):
+def handle_demucs_run(steps, music_mode, engine, progress=gr.Progress()):
     raw_files = list_raw_files()
     if not raw_files:
         return "-", _processed_table_rows()
 
+    steps = steps or []
+    if not steps:
+        return "Kein Schritt ausgewählt — bitte mindestens einen Haken setzen.", _processed_table_rows()
+    do_separate, do_denoise, do_breath = "separate" in steps, "denoise" in steps, "breath" in steps
+    print(f"[tab2] Schritte: Trennung={'ja' if do_separate else 'nein'} ({engine}), "
+          f"Denoise={'ja' if do_denoise else 'nein'}, Atem={'ja' if do_breath else 'nein'}", flush=True)
     progress(0, desc="...")
 
     state = {"i": 1, "total": len(raw_files)}
@@ -215,7 +221,8 @@ def handle_demucs_run(denoise_choice, music_mode, engine, progress=gr.Progress()
     set_stage_callback(_stage)
     try:
         results = process_fn(
-            raw_files, denoise=denoise_choice, music_mode=music_mode, progress_cb=_cb,
+            raw_files, denoise=do_denoise, music_mode=music_mode, progress_cb=_cb,
+            separate=do_separate, breath=do_breath,
         )
     finally:
         set_stage_callback(None)
@@ -664,6 +671,11 @@ def handle_snapshot_delete(name):
 _RELOAD_JS = "() => { setTimeout(() => { window.location.reload(); }, 400); }"
 _RELOAD_IF_JS = "(confirmed) => { if (confirmed) { setTimeout(() => { window.location.reload(); }, 400); } }"
 
+def _steps_choices(lang):
+    return [(t(lang, "step_separate"), "separate"), (t(lang, "step_denoise"), "denoise"),
+            (t(lang, "step_breath"), "breath")]
+
+
 TR = []  # Liste von (component, kind) — kind bestimmt, welches gr.update()-Feld befüllt wird
 
 
@@ -741,8 +753,11 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                 info=t(DEFAULT_LANG, "music_mode_info"),
             )
             reg(music_mode_radio, "label", "music_mode_label"); reg(music_mode_radio, "info", "music_mode_info"); reg(music_mode_radio, "music_choices", None)
-            denoise_checkbox = gr.Checkbox(value=True, label=t(DEFAULT_LANG, "denoise_checkbox_label"))
-            reg(denoise_checkbox, "label", "denoise_checkbox_label")
+            steps_group = gr.CheckboxGroup(
+                choices=_steps_choices(DEFAULT_LANG), value=["separate", "denoise", "breath"],
+                label=t(DEFAULT_LANG, "steps_label"), info=t(DEFAULT_LANG, "steps_info"),
+            )
+            reg(steps_group, "label", "steps_label"); reg(steps_group, "info", "steps_info"); reg(steps_group, "steps_choices", None)
             demucs_btn = gr.Button(t(DEFAULT_LANG, "demucs_btn"), variant="primary")
             reg(demucs_btn, "value", "demucs_btn")
             demucs_log = gr.Textbox(label=t(DEFAULT_LANG, "log_label"), lines=8, interactive=False)
@@ -762,7 +777,7 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
             )
             reg(processed_table, "label", "processed_table_label"); reg(processed_table, "headers3", None)
             demucs_btn.click(
-                fn=handle_demucs_run, inputs=[denoise_checkbox, music_mode_radio, engine_radio],
+                fn=handle_demucs_run, inputs=[steps_group, music_mode_radio, engine_radio],
                 outputs=[demucs_log, processed_table],
             )
             processed_refresh_btn.click(fn=handle_processed_refresh, inputs=[], outputs=[processed_table])
@@ -1181,6 +1196,8 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                     (t(lang, "music_mode_opt1"), "remove_music"),
                     (t(lang, "music_mode_opt2"), "cut_music_sections"),
                 ]))
+            elif kind == "steps_choices":
+                updates.append(gr.update(choices=_steps_choices(lang)))
             elif kind == "engine_choices":
                 updates.append(gr.update(choices=[
                     (t(lang, "engine_opt_demucs"), "demucs"),

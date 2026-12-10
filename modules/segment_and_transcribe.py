@@ -540,6 +540,26 @@ def _shared_cut(ctx: _BoundaryCtx, l_end: float, l_dur: float, r_start: float, r
     return c
 
 
+def _cut_after_word_rest(ctx: _BoundaryCtx, l_end: float, pause_end: float, r_start: float) -> float:
+    """Schnitt NACH dem Rest eines Worts, dessen Verschlussphase (kurze "Pause")
+    vorausging ("beschlagnahm|t"): Das Wortende meldet whisperX brauchbar, der
+    Verschlusslaut (Burst + Hauch) liegt zwischen Pausenende und Wortende. Der
+    Schnitt kommt an die leiseste Stelle zwischen Wortende - 20 ms und
+    Wortende + 100 ms (höchstens 30 ms hinter dem gemeldeten Anfang des
+    Folgeworts), mindestens 60 ms nach dem Ende der Pause. 0.26.2 suchte nur
+    VOR dem Folgewort und schnitt genau am Beginn des "t"-Bursts (Praxistest)."""
+    lo = max(l_end - 0.02, pause_end + 0.06)
+    hi = max(lo, min(l_end + 0.10, r_start + 0.03))
+    i_lo, i_hi = _t2i(ctx, lo), _t2i(ctx, hi)
+    if i_hi <= i_lo:
+        return _nearest_zero_crossing(ctx, lo)
+    idxs = np.arange(i_lo, i_hi + 1)
+    times = idxs * ctx.hop_t
+    cost = ctx.env_db[idxs] - 1.5 * (times - lo) / max(hi - lo, 0.01)  # bei Gleichstand eher später
+    c = float(times[int(np.argmin(cost))])
+    return _nearest_zero_crossing(ctx, c)
+
+
 def _resolve_boundary(ctx: _BoundaryCtx, left, right, adjacent: bool = True):
     """Bestimmt die Schnittzeiten an EINER Nahtstelle.
 
@@ -565,7 +585,7 @@ def _resolve_boundary(ctx: _BoundaryCtx, left, right, adjacent: bool = True):
                 # Praxistest 0.26.0: Clip endete vor dem "t"). Nicht dort
                 # schneiden, sondern wie an einer pausenlosen Naht NACH dem
                 # Wortrest.
-                c = _shared_cut(ctx, l_end, l_dur, r_start, r_dur)
+                c = _cut_after_word_rest(ctx, l_end, b, r_start)
                 ctx.notes.append(f"Kurze Pause {a:.3f}-{b:.3f} ({(b - a) * 1000:.0f} ms) liegt "
                                  f"{(l_end - b) * 1000:.0f} ms vor dem Wortende {l_end:.3f} (Verschlussphase im "
                                  f"Wort) -> Schnitt stattdessen bei {c:.3f}")
