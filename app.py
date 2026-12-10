@@ -37,7 +37,7 @@ from config import (
 from i18n import t
 from modules import pdg_log
 
-pdg_log.install()  # Konsolenausgabe zusätzlich in logs/pdg_JJJJ-MM-TT.log
+pdg_log.install()  # Konsolenausgabe zusätzlich in logs/pdg_JJJJ-MM-TT_HHMMSS.log
 
 AUDIO_EXTENSIONS = {".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac", ".wma", ".opus"}
 DEFAULT_LANG = "de"
@@ -646,6 +646,11 @@ def handle_snapshot_delete(name):
 # der Sprachwechsel-Handler am Ende alle auf einmal aktualisieren kann.
 # ---------------------------------------------------------------------
 
+# Nach einem Reset wird die Seite neu geladen: das leert ALLE Eingabefelder und
+# Anzeigen (auch Player, Tab-4-Auswahl, Sprechername) und springt zu Tab 1.
+_RELOAD_JS = "() => { setTimeout(() => { window.location.reload(); }, 400); }"
+_RELOAD_IF_JS = "(confirmed) => { if (confirmed) { setTimeout(() => { window.location.reload(); }, 400); } }"
+
 TR = []  # Liste von (component, kind) — kind bestimmt, welches gr.update()-Feld befüllt wird
 
 
@@ -663,43 +668,13 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
     ))
     reg(subtitle_md, "value", "app_subtitle"); reg(workstandard_md, "workstandard", None)
 
-    with gr.Accordion(t(DEFAULT_LANG, "settings_title"), open=False) as settings_accordion:
-        reg(settings_accordion, "label", "settings_title")
-        language_dropdown = gr.Dropdown(
-            choices=_lang_choices(), value=DEFAULT_LANG, label=t(DEFAULT_LANG, "language_label"),
-        )
-        reg(language_dropdown, "label", "language_label")
-
-        snapshot_desc_md = gr.Markdown(t(DEFAULT_LANG, "settings_snapshot_desc"))
-        reg(snapshot_desc_md, "value", "settings_snapshot_desc")
-        with gr.Row():
-            snapshot_label = gr.Textbox(
-                label=t(DEFAULT_LANG, "snapshot_label_label"),
-                placeholder=t(DEFAULT_LANG, "snapshot_label_placeholder"), scale=3,
-            )
-            reg(snapshot_label, "label", "snapshot_label_label"); reg(snapshot_label, "placeholder", "snapshot_label_placeholder")
-            snapshot_create_btn = gr.Button(t(DEFAULT_LANG, "snapshot_create_btn"), size="sm", scale=1)
-            reg(snapshot_create_btn, "value", "snapshot_create_btn")
-        with gr.Row():
-            snapshot_dropdown = gr.Dropdown(
-                choices=list_snapshots(), label=t(DEFAULT_LANG, "snapshot_dropdown_label"), scale=3,
-            )
-            reg(snapshot_dropdown, "label", "snapshot_dropdown_label")
-            snapshot_restore_btn = gr.Button(t(DEFAULT_LANG, "snapshot_restore_btn"), size="sm", scale=1)
-            reg(snapshot_restore_btn, "value", "snapshot_restore_btn")
-            snapshot_delete_btn = gr.Button(t(DEFAULT_LANG, "snapshot_delete_btn"), size="sm", scale=1)
-            reg(snapshot_delete_btn, "value", "snapshot_delete_btn")
-        snapshot_log = gr.Textbox(label=t(DEFAULT_LANG, "snapshot_log_label"), lines=2, interactive=False)
-        reg(snapshot_log, "label", "snapshot_log_label")
-
-        gr.Markdown("---")
-        with gr.Row():
-            reset_confirm = gr.Checkbox(label=t(DEFAULT_LANG, "reset_confirm_label"), scale=3)
-            reg(reset_confirm, "label", "reset_confirm_label")
-            reset_btn = gr.Button(t(DEFAULT_LANG, "reset_btn"), size="sm", variant="secondary", scale=1)
-            reg(reset_btn, "value", "reset_btn")
-        reset_log = gr.Textbox(label=t(DEFAULT_LANG, "reset_log_label"), lines=2, interactive=False)
-        reg(reset_log, "label", "reset_log_label")
+    # Seit 0.26.1 liegt alles (Sprache, Snapshots, Reset) im Tab "Einstellungen".
+    # Das Sprach-Dropdown wird hier nur angelegt (andere Tabs nutzen es als
+    # Eingabe) und im Einstellungen-Tab gerendert.
+    language_dropdown = gr.Dropdown(
+        choices=_lang_choices(), value=DEFAULT_LANG, label=t(DEFAULT_LANG, "language_label"), render=False,
+    )
+    reg(language_dropdown, "label", "language_label")
 
     with gr.Tabs():
         with gr.TabItem(t(DEFAULT_LANG, "tab1_title")) as tab1:
@@ -951,10 +926,59 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                 fn=handle_export_run, inputs=[speaker_name_input], outputs=[export_log, export_download],
             )
 
+            gr.Markdown("---")
+            big_reset_desc_md = gr.Markdown(t(DEFAULT_LANG, "big_reset_desc"))
+            reg(big_reset_desc_md, "value", "big_reset_desc")
+            big_reset_btn = gr.Button(t(DEFAULT_LANG, "big_reset_btn"), variant="stop", size="lg")
+            reg(big_reset_btn, "value", "big_reset_btn")
+            with gr.Group(visible=False) as big_reset_box:
+                big_reset_ask_md = gr.Markdown(t(DEFAULT_LANG, "big_reset_ask"))
+                reg(big_reset_ask_md, "value", "big_reset_ask")
+                big_reset_label = gr.Textbox(
+                    label=t(DEFAULT_LANG, "snapshot_label_label"),
+                    placeholder=t(DEFAULT_LANG, "snapshot_label_placeholder"),
+                )
+                reg(big_reset_label, "label", "snapshot_label_label"); reg(big_reset_label, "placeholder", "snapshot_label_placeholder")
+                with gr.Row():
+                    big_reset_yes_btn = gr.Button(t(DEFAULT_LANG, "big_reset_yes_btn"), variant="primary")
+                    reg(big_reset_yes_btn, "value", "big_reset_yes_btn")
+                    big_reset_no_btn = gr.Button(t(DEFAULT_LANG, "big_reset_no_btn"), variant="stop")
+                    reg(big_reset_no_btn, "value", "big_reset_no_btn")
+                    big_reset_cancel_btn = gr.Button(t(DEFAULT_LANG, "big_reset_cancel_btn"))
+                    reg(big_reset_cancel_btn, "value", "big_reset_cancel_btn")
+            big_reset_status = gr.Markdown("")
+
+            def _big_reset_show():
+                return gr.update(visible=True)
+
+            def _big_reset_hide():
+                return gr.update(visible=False)
+
+            def _big_reset_run(with_snapshot, label):
+                lines = []
+                if with_snapshot:
+                    lines.append(f"Snapshot: {create_snapshot(label or '')}")
+                lines.append(reset_all())
+                return gr.update(visible=False), "\n\n".join(lines).replace("\n", "  \n")
+
+            big_reset_btn.click(fn=_big_reset_show, inputs=[], outputs=[big_reset_box])
+            big_reset_cancel_btn.click(fn=_big_reset_hide, inputs=[], outputs=[big_reset_box])
+            big_reset_yes_btn.click(
+                fn=lambda label: _big_reset_run(True, label), inputs=[big_reset_label],
+                outputs=[big_reset_box, big_reset_status],
+            ).then(fn=None, inputs=None, outputs=None, js=_RELOAD_JS)
+            big_reset_no_btn.click(
+                fn=lambda: _big_reset_run(False, ""), inputs=[], outputs=[big_reset_box, big_reset_status],
+            ).then(fn=None, inputs=None, outputs=None, js=_RELOAD_JS)
+
         with gr.TabItem(t(DEFAULT_LANG, "tab_settings_title")) as tab_settings:
             reg(tab_settings, "label", "tab_settings_title")
             settings_desc_md = gr.Markdown(t(DEFAULT_LANG, "settings_desc"))
             reg(settings_desc_md, "value", "settings_desc")
+
+            general_header = gr.Markdown(f"### {t(DEFAULT_LANG, 'settings_group_general')}")
+            reg(general_header, "settings_group_header", "general")
+            language_dropdown.render()
 
             SETTINGS_ORDER = list(settings.SETTINGS_SPEC.keys())
             settings_inputs = {}
@@ -1023,6 +1047,39 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                 outputs=[settings_status, tab4_desc_md, tab5_desc_md] + [settings_inputs[n] for n in SETTINGS_ORDER],
             )
 
+            data_header = gr.Markdown(f"### {t(DEFAULT_LANG, 'settings_group_data')}")
+            reg(data_header, "settings_group_header", "data")
+            snapshot_desc_md = gr.Markdown(t(DEFAULT_LANG, "settings_snapshot_desc"))
+            reg(snapshot_desc_md, "value", "settings_snapshot_desc")
+            with gr.Row():
+                snapshot_label = gr.Textbox(
+                    label=t(DEFAULT_LANG, "snapshot_label_label"),
+                    placeholder=t(DEFAULT_LANG, "snapshot_label_placeholder"), scale=3,
+                )
+                reg(snapshot_label, "label", "snapshot_label_label"); reg(snapshot_label, "placeholder", "snapshot_label_placeholder")
+                snapshot_create_btn = gr.Button(t(DEFAULT_LANG, "snapshot_create_btn"), size="sm", scale=1)
+                reg(snapshot_create_btn, "value", "snapshot_create_btn")
+            with gr.Row():
+                snapshot_dropdown = gr.Dropdown(
+                    choices=list_snapshots(), label=t(DEFAULT_LANG, "snapshot_dropdown_label"), scale=3,
+                )
+                reg(snapshot_dropdown, "label", "snapshot_dropdown_label")
+                snapshot_restore_btn = gr.Button(t(DEFAULT_LANG, "snapshot_restore_btn"), size="sm", scale=1)
+                reg(snapshot_restore_btn, "value", "snapshot_restore_btn")
+                snapshot_delete_btn = gr.Button(t(DEFAULT_LANG, "snapshot_delete_btn"), size="sm", scale=1)
+                reg(snapshot_delete_btn, "value", "snapshot_delete_btn")
+            snapshot_log = gr.Textbox(label=t(DEFAULT_LANG, "snapshot_log_label"), lines=2, interactive=False)
+            reg(snapshot_log, "label", "snapshot_log_label")
+
+            gr.Markdown("---")
+            with gr.Row():
+                reset_confirm = gr.Checkbox(label=t(DEFAULT_LANG, "reset_confirm_label"), scale=3)
+                reg(reset_confirm, "label", "reset_confirm_label")
+                reset_btn = gr.Button(t(DEFAULT_LANG, "reset_btn"), size="sm", variant="secondary", scale=1)
+                reg(reset_btn, "value", "reset_btn")
+            reset_log = gr.Textbox(label=t(DEFAULT_LANG, "reset_log_label"), lines=2, interactive=False)
+            reg(reset_log, "label", "reset_log_label")
+
     reset_btn.click(
         fn=handle_reset, inputs=[reset_confirm],
         outputs=[
@@ -1031,7 +1088,7 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
             review_entries, review_table, review_status,
             export_log, export_download,
         ],
-    )
+    ).then(fn=None, inputs=[reset_confirm], outputs=None, js=_RELOAD_IF_JS)
     snapshot_create_btn.click(
         fn=handle_snapshot_create, inputs=[snapshot_label], outputs=[snapshot_log, snapshot_dropdown],
     )

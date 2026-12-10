@@ -97,7 +97,7 @@ Demucs — the UVR option just isn't available until you install it.
 bash START.sh
 ```
 
-Everything printed to the console is also written to `logs/pdg_YYYY-MM-DD.log` (kept for 14 days, not part of the repo) — please attach the relevant lines when reporting a problem.
+Everything printed to the console is also written to `logs/pdg_YYYY-MM-DD_HHMMSS.log` (one file per GUI start, kept for 14 days, not part of the repo) — please attach the relevant lines when reporting a problem.
 
 Starts all servers (NISQA + Denoise in the background, then the main GUI)
 and opens the GUI at `http://127.0.0.1:7860`. On error, the terminal window
@@ -106,7 +106,7 @@ readable.
 
 To stop: `Ctrl+C` in the terminal — this automatically clears all
 intermediate results (`data/`) for a clean restart. Save important
-intermediate states beforehand via the **Snapshot** button in the settings
+intermediate states beforehand via the **Snapshot** button in the Settings tab (there is also a **Reset and restart** button at the end of Tab 5)
 if you want to keep them.
 
 ## Configuration
@@ -248,7 +248,7 @@ mit Demucs — die UVR-Option ist dann einfach nicht wählbar, bis installiert.
 bash START.sh
 ```
 
-Alles, was in der Konsole ausgegeben wird, steht zusätzlich in `logs/pdg_JJJJ-MM-TT.log` (14 Tage aufbewahrt, nicht Teil des Repos) — bei Problemen bitte die passenden Zeilen mitschicken.
+Alles, was in der Konsole ausgegeben wird, steht zusätzlich in `logs/pdg_JJJJ-MM-TT_HHMMSS.log` (eine Datei je GUI-Start, 14 Tage aufbewahrt, nicht Teil des Repos) — bei Problemen bitte die passenden Zeilen mitschicken.
 
 Startet alle Server (NISQA + Denoise im Hintergrund, dann die Haupt-GUI) und
 öffnet die GUI unter `http://127.0.0.1:7860`. Bei einem Fehler bleibt das
@@ -257,7 +257,7 @@ lesbar ist.
 
 Zum Beenden: `Strg+C` im Terminal — das leert automatisch alle
 Zwischenergebnisse (`data/`) für einen sauberen Neustart. Wichtige
-Zwischenstände vorher über den **Snapshot**-Button in den Einstellungen
+Zwischenstände vorher über den **Snapshot**-Button im Tab „Einstellungen“ (am Ende von Tab 5 gibt es außerdem **Reset und Neustart**)
 sichern, falls sie erhalten bleiben sollen.
 
 ## Konfiguration

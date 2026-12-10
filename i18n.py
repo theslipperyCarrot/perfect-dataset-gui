@@ -170,6 +170,14 @@ STRINGS = {
             "Technisches (Server-Ports, Pfade, Samplerate) bleibt bewusst "
             "in `config.py`."
         ),
+        "settings_group_general": "Allgemein",
+        "settings_group_data": "Daten: Snapshots & Zurücksetzen",
+        "big_reset_desc": "**Neu anfangen**: löscht alle Zwischenergebnisse (Import, Music/Noise, Clips, Export) und setzt die Oberfläche komplett zurück (alle Felder, Player, Sprechername). Danach geht es mit Tab 1 weiter. Einstellungen und Snapshots bleiben erhalten.",
+        "big_reset_btn": "🔄 Reset und Neustart",
+        "big_reset_ask": "**Vorher einen Snapshot des aktuellen Stands erstellen?** (Snapshots lassen sich in den Einstellungen wiederherstellen.)",
+        "big_reset_yes_btn": "📸 Snapshot erstellen, dann zurücksetzen",
+        "big_reset_no_btn": "Ohne Snapshot zurücksetzen",
+        "big_reset_cancel_btn": "Abbrechen",
         "settings_group_segmentation": "Segmentierung (Tab 3)",
         "settings_group_music": "Music/Noise Removal (Tab 2)",
         "settings_group_quality": "Qualitäts-Schwellwerte (Tab 4)",
@@ -402,6 +410,14 @@ STRINGS = {
             "(server ports, paths, sample rate) deliberately stay in "
             "`config.py`."
         ),
+        "settings_group_general": "General",
+        "settings_group_data": "Data: snapshots & reset",
+        "big_reset_desc": "**Start over**: deletes all intermediate results (import, music/noise, clips, export) and fully resets the interface (all fields, player, speaker name). You then continue with Tab 1. Settings and snapshots are kept.",
+        "big_reset_btn": "🔄 Reset and restart",
+        "big_reset_ask": "**Create a snapshot of the current state first?** (Snapshots can be restored in the Settings tab.)",
+        "big_reset_yes_btn": "📸 Create snapshot, then reset",
+        "big_reset_no_btn": "Reset without snapshot",
+        "big_reset_cancel_btn": "Cancel",
         "settings_group_segmentation": "Segmentation (Tab 3)",
         "settings_group_music": "Music/Noise Removal (Tab 2)",
         "settings_group_quality": "Quality thresholds (Tab 4)",

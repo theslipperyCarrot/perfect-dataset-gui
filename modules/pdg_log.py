@@ -1,6 +1,7 @@
 """
 Dauerhaftes Log: alles, was in der GUI-Konsole ausgegeben wird, landet
-zusätzlich (mit Zeitstempel) in logs/pdg_JJJJ-MM-TT.log im Projektordner.
+zusätzlich (mit Zeitstempel) in logs/pdg_JJJJ-MM-TT_HHMMSS.log im Projektordner (seit 0.26.1 je GUI-Start eine
+eigene Datei; vorher wurden Läufe desselben Tages angehängt).
 
 Hintergrund: Die [segment]-/[reclip]-/[roundtrip]-Meldungen liefen bisher
 nur ins Terminal und waren nach dem Schließen weg — bei Fehlschnitten fehlte
@@ -101,7 +102,7 @@ def install() -> Path | None:
     try:
         LOG_DIR.mkdir(parents=True, exist_ok=True)
         _prune_old_logs()
-        path = LOG_DIR / f"pdg_{datetime.date.today().isoformat()}.log"
+        path = LOG_DIR / f"pdg_{datetime.datetime.now().strftime('%Y-%m-%d_%H%M%S')}.log"
         fh = open(path, "a", encoding="utf-8", errors="replace")
         lock = threading.Lock()
         sys.stdout = _Tee(sys.stdout, fh, lock)
