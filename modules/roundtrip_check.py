@@ -25,6 +25,7 @@ from config import SEGMENTS_DIR, ROUNDTRIP_MODEL, ROUNDTRIP_COMPUTE_TYPE, WHISPE
 from modules.segment_and_transcribe import load_manifest, save_manifest
 from modules.torchaudio_compat import ensure_patched as ensure_torchaudio_compat
 from modules.text_compare import normalize_word, word_error_rate
+from modules import ctc_check
 
 _model = None
 
@@ -89,6 +90,14 @@ def transcribe_and_score(clip_path: Path, expected_text: str, language: str = WH
             boundary_mismatch = ref_words[0] != hyp_words[0] or ref_words[-1] != hyp_words[-1]
             if boundary_mismatch:
                 score = score * 0.5
+
+        # CTC-Check (0.28.0): Extra-Sprache am Rand / abgeschnittenes Randwort,
+        # was die reine Neu-Transkription nicht sieht. Befund -> Score halbiert.
+        if ctc_check.check_enabled():
+            ctc = ctc_check.analyze_clip(clip_path, expected_text, language)
+            if ctc and ctc["problems"]:
+                score = score * 0.5
+                print(f"[ctc] {clip_path.stem}: " + "; ".join(ctc["problems"]), flush=True)
 
         score = round(score, 3)
         if score < 0.95:

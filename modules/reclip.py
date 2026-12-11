@@ -24,6 +24,7 @@ from config import SEGMENTS_DIR, PROCESSED_DIR, WHISPERX_LANGUAGE
 from modules import settings
 from modules.segment_and_transcribe import load_manifest, save_manifest, reclip_entry, extract_clip_audio
 from modules.roundtrip_check import transcribe_and_score
+from modules import ctc_check
 
 import soundfile as sf
 
@@ -62,7 +63,39 @@ def reclip_all(device: str = "cuda", language: str = WHISPERX_LANGUAGE, progress
         original_start, original_end, original_duration = entry.start_s, entry.end_s, entry.duration_s
 
         best_result = None  # (score, audio, sr, new_start, new_end, asr_text)
+
+        # Versuch 0 (seit 0.28.0): Extra-Sprache am Rand per CTC-Wortzeiten
+        # abtrimmen (z.B. "...ARD..." vor dem ersten Wort). Das kann der
+        # Fenster-Neuzuschnitt unten nicht, weil dort nur Wörter des Transkripts
+        # gesucht werden.
+        if ctc_check.check_enabled():
+            ctc = ctc_check.analyze_clip(clip_path, entry.text, language=language, device=device)
+            if ctc and ctc.get("words"):
+                extra_min = float(settings.get("CTC_EXTRA_SPEECH_MIN_S"))
+                pad = float(settings.get("WORD_BOUNDARY_PAD_S"))
+                trim_s = ctc["lead_speech_s"] >= extra_min
+                trim_e = ctc["tail_speech_s"] >= extra_min
+                if trim_s or trim_e:
+                    ns = entry.start_s + (max(0.0, ctc["first_start"] - pad) if trim_s else 0.0)
+                    ne = entry.end_s - (max(0.0, ctc["dur"] - ctc["last_end"] - pad) if trim_e else 0.0)
+                    if ne - ns >= 0.5:
+                        cand_audio, sr = extract_clip_audio(source_path, ns, ne)
+                        tmp_path = SEGMENTS_DIR / f"_reclip_candidate_{entry.id}.wav"
+                        try:
+                            sf.write(str(tmp_path), cand_audio, sr, subtype="PCM_16")
+                            cand_score, cand_text = transcribe_and_score(tmp_path, entry.text, language=language)
+                        finally:
+                            tmp_path.unlink(missing_ok=True)
+                        print(f"[reclip] {entry.id}: CTC-Trimm (Anfang {'ja' if trim_s else 'nein'}, "
+                              f"Ende {'ja' if trim_e else 'nein'}): {entry.start_s:.2f}-{entry.end_s:.2f} -> "
+                              f"{ns:.2f}-{ne:.2f}, Score vorher {original_score:.2f} -> "
+                              f"{'n/a' if cand_score is None else f'{cand_score:.2f}'}", flush=True)
+                        if cand_score is not None:
+                            best_result = (cand_score, cand_audio, sr, ns, ne, cand_text)
+
         for attempt in range(1, max_attempts + 1):
+            if best_result is not None and best_result[0] >= threshold:
+                break
             window_margin = margin * attempt
             ok, new_start, new_end, _wer = reclip_entry(
                 entry, entry.start_s - window_margin, entry.end_s + window_margin,

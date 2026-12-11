@@ -20,7 +20,7 @@ from pathlib import Path
 # Semantisch: <1.0.0 solange kein vollständiger Echtdurchlauf (alle 5 Tabs,
 # echtes Audio) bestätigt wurde. Wird in Snapshot-Namen mit eingebettet,
 # siehe modules/snapshot.py, und im GUI-Header angezeigt.
-PROJECT_VERSION = "0.27.1"
+PROJECT_VERSION = "0.28.0"
 
 # --- Verzeichnisstruktur ---
 BASE_DIR = Path(__file__).resolve().parent
@@ -270,3 +270,15 @@ BREATH_MIN_S = 0.15
 SPEAKER_WINDOW_S = 1.5
 SPEAKER_HOP_S = 0.5
 SPEAKER_CLUSTER_DIST = 0.5
+
+# --- CTC-Check (seit 0.28.0, läuft im Round-Trip-Knopf mit) ---
+# Erzwungene Ausrichtung des Transkripts (wav2vec2-CTC, dasselbe Modell wie
+# whisperX-Alignment). Befund -> Round-Trip-Score halbiert (rot, wird
+# automatisch neu geschnitten). Erstwerte, nicht kalibriert.
+# CTC_CHECK_ENABLED: 1 = an. CTC_EDGE_SCORE_MIN: Ausrichtungs-Score des ersten/
+# letzten Worts, darunter = Verdacht auf abgeschnittenes Randwort.
+# CTC_EXTRA_SPEECH_MIN_S: so viel Sprache/Geräusch vor dem ersten bzw. nach dem
+# letzten Wort (nicht im Transkript) gilt als Extra-Material am Rand.
+CTC_CHECK_ENABLED = 1
+CTC_EDGE_SCORE_MIN = 0.35
+CTC_EXTRA_SPEECH_MIN_S = 0.15
