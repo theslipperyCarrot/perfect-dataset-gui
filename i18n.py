@@ -89,7 +89,7 @@ STRINGS = {
             "in Clips geschnitten (Wörter dort entfallen, Clips enden davor bzw. beginnen danach).\n\n"
             "Ohne bestätigte Auswahl ändert sich in Tab 3 nichts. Beim ersten Gebrauch wird das Stimm-Modell (~80 MB) "
             "nach `models/` geladen. Sprecherwechsel werden auf etwa eine halbe Sekunde genau gefunden und an die "
-            "leiseste Stelle in der Nähe gelegt. Zu viele Gruppen sind unkritisch (mehrere Haken setzen); sind zwei "
+            "Mitte der nächsten echten Pause gelegt. Zu viele Gruppen sind unkritisch (mehrere Haken setzen); sind zwei "
             "Sprecher in einer Gruppe vermischt, den Einstellungswert „Gruppierung: Abstand“ verkleinern."
         ),
         "speaker_file_label": "Datei",
@@ -377,8 +377,7 @@ STRINGS = {
             "voice**. Everything else counts as \"foreign\" and is not cut into clips in Tab 3 (words there are dropped; "
             "clips end before / start after).\n\n"
             "Without a confirmed selection nothing changes in Tab 3. On first use the voice model (~80 MB) is "
-            "downloaded to `models/`. Speaker changes are located to about half a second and moved to the quietest "
-            "spot nearby. Too many groups are harmless (tick several); if two speakers are mixed in one group, lower "
+            "downloaded to `models/`. Speaker changes are located to about half a second and moved to the middle of the nearest real pause. Too many groups are harmless (tick several); if two speakers are mixed in one group, lower "
             "the setting \"Grouping: distance\"."
         ),
         "speaker_file_label": "File",

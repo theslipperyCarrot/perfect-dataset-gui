@@ -15,7 +15,7 @@ Ablauf
     SPEAKER_CLUSTER_DIST); die Gruppen werden nach Sprechdauer sortiert
     (Gruppe 1 = meiste Sprache). Einzelne "Ausreißer"-Fenster werden geglättet.
  4. Zusammenhängende Fenster derselben Gruppe -> Abschnitte; Wechsel zwischen
-    Gruppen werden an die leiseste Stelle in der Nähe gelegt (Sprecherwechsel
+    Gruppen werden an die Mitte der nächsten echten Pause gelegt (Sprecherwechsel
     passieren fast immer in Pausen).
  5. Der Nutzer hört je Gruppe Beispiele und wählt die Zielgruppe(n). Alles
     andere sind "fremde" Abschnitte (mit kleinem Sicherheitsrand).
@@ -50,9 +50,11 @@ MIN_SPEECH_FRACTION = 0.6
 # Ähnlichkeit (Kosinus) zur gemerkten Zielstimme, ab der eine Gruppe vorgewählt wird
 PRESELECT_MIN_SIM = 0.55
 # Sicherheitsrand um fremde Abschnitte (s)
-FOREIGN_MARGIN_S = 0.15
+FOREIGN_MARGIN_S = 0.05
 # Suche nach der leisesten Stelle um einen Sprecherwechsel (s)
-CHANGE_SNAP_S = 0.6
+CHANGE_SNAP_S = 1.0
+# Mindestlänge einer Pause, auf die ein Sprecherwechsel einrastet (s)
+SNAP_PAUSE_MIN_S = 0.15
 
 _classifier = None
 
@@ -212,21 +214,40 @@ def labels_to_segments(starts: np.ndarray, labels: np.ndarray, win_s: float, tot
     return segs
 
 
-def snap_changes(segs, env_db, hop_t, radius_s=CHANGE_SNAP_S):
-    """Verschiebt jede Grenze zwischen zwei Abschnitten verschiedener Gruppen an
-    die leiseste Stelle im Umkreis (Sprecherwechsel liegen in Pausen)."""
+def snap_changes(segs, env_db, hop_t, thr_db=None, radius_s=CHANGE_SNAP_S):
+    """Verschiebt jede Grenze zwischen zwei Abschnitten verschiedener Gruppen in
+    die Mitte einer ECHTEN PAUSE (>= SNAP_PAUSE_MIN_S unter der Sprachschwelle)
+    im Umkreis; Sprecherwechsel liegen praktisch immer in Pausen. Bevorzugt wird
+    die nächstgelegene, bei ähnlichem Abstand die längere Pause. Gibt es keine,
+    Rückfall auf die leiseste Stelle (50 ms geglättet).
+
+    Seit 0.27.1: Pausen statt nur leisester Stelle — im Praxistest lag die
+    Grenze sonst in einer Lücke INNERHALB von "Washington" (Wortende abgeschnitten),
+    obwohl 0,4 s später eine echte Pause lag."""
     out = [list(s) for s in segs]
+    if thr_db is None:
+        thr_db = pause_detect.speech_threshold_db(env_db)
+    pauses = pause_detect.detect_pauses(env_db, hop_t, thr_db, SNAP_PAUSE_MIN_S)
     for i in range(len(out) - 1):
         b = out[i][1]
-        i0 = max(0, int((b - radius_s) / hop_t))
-        i1 = min(len(env_db) - 1, int((b + radius_s) / hop_t))
-        if i1 <= i0:
-            continue
-        # 50-ms-Glättung, damit nicht ein einzelner Frame gewinnt
-        k = max(1, int(0.05 / hop_t))
-        seg = env_db[i0:i1 + 1]
-        sm = np.convolve(seg, np.ones(k) / k, mode="same")
-        nb = (i0 + int(np.argmin(sm))) * hop_t
+        best, best_score = None, None
+        for ps, pe in pauses:
+            if pe < b - radius_s or ps > b + radius_s:
+                continue
+            dist = 0.0 if ps <= b <= pe else min(abs(ps - b), abs(pe - b))
+            score = dist - 0.5 * (pe - ps)
+            if best_score is None or score < best_score:
+                best, best_score = (ps, pe), score
+        if best is not None:
+            nb = (best[0] + best[1]) / 2.0
+        else:
+            i0 = max(0, int((b - radius_s) / hop_t))
+            i1 = min(len(env_db) - 1, int((b + radius_s) / hop_t))
+            if i1 <= i0:
+                continue
+            k = max(1, int(0.05 / hop_t))
+            sm = np.convolve(env_db[i0:i1 + 1], np.ones(k) / k, mode="same")
+            nb = (i0 + int(np.argmin(sm))) * hop_t
         lo = out[i][0] + 0.2
         hi = out[i + 1][1] - 0.2
         nb = min(max(nb, lo), max(lo, hi))
@@ -296,7 +317,7 @@ def analyze_file(processed_path: Path, progress_cb=None) -> dict:
     kept_starts = starts[keep]
     segs = labels_to_segments(kept_starts, labels, win_s, total)
     # Wechsel an die leiseste Stelle legen, dann benachbarte gleiche verschmelzen
-    segs = snap_changes(segs, env_db, hop_t)
+    segs = snap_changes(segs, env_db, hop_t, thr)
     segs = merge_adjacent(segs)
 
     k_count = int(labels.max()) + 1
