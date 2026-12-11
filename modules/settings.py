@@ -69,8 +69,9 @@ SETTINGS_SPEC = {
     "NISQA_MOS_RED_THRESHOLD": (config.NISQA_MOS_RED_THRESHOLD, 1.0, 5.0, 0.1, "quality", 1),
     "CTC_CHECK_ENABLED": (config.CTC_CHECK_ENABLED, 0, 1, 1, "quality", 0),
     "CTC_EXTRA_SPEECH_REL_DB": (config.CTC_EXTRA_SPEECH_REL_DB, 15.0, 55.0, 1.0, "quality", 0),
-    "CTC_EDGE_SCORE_MIN": (config.CTC_EDGE_SCORE_MIN, 0.0, 1.0, 0.05, "quality", 2),
-    "CTC_EXTRA_SPEECH_MIN_S": (config.CTC_EXTRA_SPEECH_MIN_S, 0.05, 1.0, 0.05, "quality", 2),
+    "CTC_ISLAND_PAUSE_MIN_S": (config.CTC_ISLAND_PAUSE_MIN_S, 0.3, 1.5, 0.05, "quality", 2),
+    "CTC_ISLAND_MAX_S": (config.CTC_ISLAND_MAX_S, 0.3, 3.0, 0.1, "quality", 1),
+    "CTC_EXTRA_CHARS_MIN": (config.CTC_EXTRA_CHARS_MIN, 2, 12, 1, "quality", 0),
     "ASR_CONFIDENCE_RED_THRESHOLD": (config.ASR_CONFIDENCE_RED_THRESHOLD, 0.0, 1.0, 0.05, "quality", 2),
     # --- Läufe (data/runs) ---
     "RUNS_KEEP": (config.RUNS_KEEP, 0, 20, 1, "runs", 0),

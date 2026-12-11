@@ -64,20 +64,18 @@ def reclip_all(device: str = "cuda", language: str = WHISPERX_LANGUAGE, progress
 
         best_result = None  # (score, audio, sr, new_start, new_end, asr_text)
 
-        # Versuch 0 (seit 0.28.0): Extra-Sprache am Rand per CTC-Wortzeiten
-        # abtrimmen (z.B. "...ARD..." vor dem ersten Wort). Das kann der
+        # Versuch 0 (seit 0.28.0, neu in 0.28.2): Extra-Audio am Rand (Insel vor/nach
+        # langer Pause bzw. CTC-Dekodierung) abtrimmen (z.B. "...ARD..." vor dem ersten Wort). Das kann der
         # Fenster-Neuzuschnitt unten nicht, weil dort nur Wörter des Transkripts
         # gesucht werden.
         if ctc_check.check_enabled():
             ctc = ctc_check.analyze_clip(clip_path, entry.text, language=language, device=device)
-            if ctc and ctc.get("words"):
-                extra_min = float(settings.get("CTC_EXTRA_SPEECH_MIN_S"))
-                pad = float(settings.get("WORD_BOUNDARY_PAD_S"))
-                trim_s = ctc["lead_speech_s"] >= extra_min
-                trim_e = ctc["tail_speech_s"] >= extra_min
+            if ctc and (ctc.get("trim_start_s") is not None or ctc.get("trim_end_s") is not None):
+                trim_s = ctc.get("trim_start_s") is not None
+                trim_e = ctc.get("trim_end_s") is not None
                 if trim_s or trim_e:
-                    ns = entry.start_s + (max(0.0, ctc["first_start"] - pad) if trim_s else 0.0)
-                    ne = entry.end_s - (max(0.0, ctc["dur"] - ctc["last_end"] - pad) if trim_e else 0.0)
+                    ns = entry.start_s + (ctc["trim_start_s"] if trim_s else 0.0)
+                    ne = entry.start_s + ctc["trim_end_s"] if trim_e else entry.end_s
                     if ne - ns >= 0.5:
                         cand_audio, sr = extract_clip_audio(source_path, ns, ne)
                         tmp_path = SEGMENTS_DIR / f"_reclip_candidate_{entry.id}.wav"

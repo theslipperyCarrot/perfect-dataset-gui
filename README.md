@@ -45,7 +45,7 @@ welcome.
    (at real pauses detected in the audio itself, since whisperX word times are
    often late; otherwise a shared cut at the quietest spot between directly
    adjoining words), with a short cosine fade at the edges.
-4. **Review** — (the round-trip check also runs a CTC alignment check that flags extra speech or cut-off words at clip edges; "Re-cut poor clips" trims/re-cuts them) All clips in one editable table: correct the transcript
+4. **Review** — (the round-trip check also flags extra audio at clip edges that is not in the transcript, e.g. a loud "ARD" followed by a long pause; "Re-cut poor clips" trims/re-cuts them) All clips in one editable table: correct the transcript
    directly, optional NISQA quality score + whisperX confidence (both
    highlighted red for poor values), delete individual clips.
 5. **Export** — In parallel as an LJSpeech structure (XTTS) and a plain WAV
@@ -207,7 +207,7 @@ sind ausdrücklich willkommen.
    verspätet sind; sonst gemeinsamer Schnitt an der leisesten Stelle zwischen
    direkt aneinandergrenzenden Wörtern), mit kurzem
    Cosinus-Fade an den Rändern.
-4. **Review** — (der Round-Trip-Check enthält zusätzlich einen CTC-Alignment-Check, der Extra-Sprache oder abgeschnittene Wörter an den Clip-Rändern markiert; „Mangelhafte Clips neu schneiden“ trimmt/schneidet sie neu) alle Clips in einer bearbeitbaren Tabelle: Transkript direkt
+4. **Review** — (der Round-Trip-Check markiert zusätzlich Extra-Audio an den Clip-Rändern, das nicht im Transkript steht, z.B. ein lautes „ARD“ mit langer Pause dahinter; „Mangelhafte Clips neu schneiden“ trimmt/schneidet sie neu) alle Clips in einer bearbeitbaren Tabelle: Transkript direkt
    korrigieren, optional NISQA-Qualitätsbewertung + whisperX-Konfidenz
    (beide rot markiert bei schlechten Werten), einzelne Clips löschen.
 5. **Export** — parallel als LJSpeech-Struktur (XTTS) und reine WAV-Sammlung

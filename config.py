@@ -20,7 +20,7 @@ from pathlib import Path
 # Semantisch: <1.0.0 solange kein vollständiger Echtdurchlauf (alle 5 Tabs,
 # echtes Audio) bestätigt wurde. Wird in Snapshot-Namen mit eingebettet,
 # siehe modules/snapshot.py, und im GUI-Header angezeigt.
-PROJECT_VERSION = "0.28.1"
+PROJECT_VERSION = "0.28.2"
 
 # --- Verzeichnisstruktur ---
 BASE_DIR = Path(__file__).resolve().parent
@@ -275,13 +275,15 @@ SPEAKER_CLUSTER_DIST = 0.5
 # Erzwungene Ausrichtung des Transkripts (wav2vec2-CTC, dasselbe Modell wie
 # whisperX-Alignment). Befund -> Round-Trip-Score halbiert (rot, wird
 # automatisch neu geschnitten). Erstwerte, nicht kalibriert.
-# CTC_CHECK_ENABLED: 1 = an. CTC_EXTRA_SPEECH_REL_DB: Energie über (90.-Perzentil
-# des Clips - dieser Wert) zählt als Sprache/Geräusch (größer = empfindlicher,
-# findet auch leise Reste). CTC_EXTRA_SPEECH_MIN_S: so viel davon vor dem ersten
-# bzw. nach dem letzten Wort (nicht im Transkript) gilt als Befund.
-# CTC_EDGE_SCORE_MIN: Score des ersten/letzten Worts, darunter Befund; 0 = aus
-# (Standard seit 0.28.1: bei einwandfreien Clips oft niedrig -> Fehlalarme).
+# Rand-Check (modules/ctc_check.py): findet Extra-Audio am Clip-Anfang/-Ende,
+# das nicht im Transkript steht (z.B. lautes "ARD", lange Pause, dann der Satz).
+# CTC_CHECK_ENABLED: 1 = an. CTC_EXTRA_SPEECH_REL_DB: Pegel unter (90.-Perzentil
+# minus dieser Wert) gilt als Stille. CTC_ISLAND_PAUSE_MIN_S: Mindestlänge der
+# Pause hinter dem Randstück. CTC_ISLAND_MAX_S: längstes Randstück, das noch als
+# "Extra" gilt. CTC_EXTRA_CHARS_MIN: so viele überzählige Buchstaben in der
+# CTC-Dekodierung gelten als Befund. Erstwerte, nicht kalibriert.
 CTC_CHECK_ENABLED = 1
 CTC_EXTRA_SPEECH_REL_DB = 30.0
-CTC_EXTRA_SPEECH_MIN_S = 0.15
-CTC_EDGE_SCORE_MIN = 0.0
+CTC_ISLAND_PAUSE_MIN_S = 0.5
+CTC_ISLAND_MAX_S = 1.5
+CTC_EXTRA_CHARS_MIN = 4
