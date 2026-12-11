@@ -38,7 +38,9 @@ welcome.
    the cleaned audio is split into short windows, each gets a voice
    fingerprint (ECAPA, speechbrain), similar voices are grouped. You listen
    to examples, tick the target voice, and everything else is treated as
-   "foreign" and not cut into clips in Tab 3.
+   "foreign" and not cut into clips in Tab 3. The chosen target voice is
+   remembered and applied automatically to all other files (all other voices
+   removed, also those that only appear in later files).
 3. **Segmentation + Transcription** — Silero VAD detects speech segments,
    whisperX transcribes with word timestamps; clips are built from word
    boundaries, and the actual cut points are placed using the audio signal
@@ -202,7 +204,10 @@ sind ausdrücklich willkommen.
    die bereinigte Aufnahme wird in kurze Fenster geteilt, jedes bekommt einen
    Stimm-Fingerabdruck (ECAPA, speechbrain), ähnliche Stimmen werden
    gruppiert. Du hörst Beispiele, hakst die Zielstimme an, alles andere gilt
-   als „fremd“ und wird in Tab 3 nicht in Clips geschnitten.
+   als „fremd“ und wird in Tab 3 nicht in Clips geschnitten. Die gewählte
+   Zielstimme wird gemerkt und automatisch auf alle weiteren Dateien angewendet
+   (alle anderen Stimmen entfernt, auch solche, die nur in späteren Dateien
+   vorkommen).
 3. **Segmentierung + Transkription** — Silero VAD erkennt Sprachabschnitte,
    whisperX transkribiert mit Wort-Timestamps; Clips werden aus Wortgrenzen
    gebaut, die tatsächlichen Schnittpunkte werden anhand des Audiosignals

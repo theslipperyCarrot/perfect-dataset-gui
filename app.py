@@ -333,6 +333,50 @@ def handle_speaker_apply(filename, *checks):
     return _speaker_view(res, t(DEFAULT_LANG, "speaker_applied", summary=speaker_select.summarize(res)))
 
 
+def handle_speaker_auto(filename, progress=gr.Progress()):
+    """Alle Dateien ohne MANUELL bestätigte Auswahl nach der gemerkten Zielstimme
+    bereinigen (0.30.0): alle anderen Stimmen gelten als fremd."""
+    cur = Path(filename).stem if filename else None
+
+    def view(status):
+        res = speaker_select.load_analysis(cur) if cur else None
+        return _speaker_view(res, status)
+
+    if speaker_select.load_target_centroid() is None:
+        return view(t(DEFAULT_LANG, "speaker_auto_no_target"))
+    files = list_processed_files()
+    lines, done, kept = [], 0, 0
+    progress(0, desc="...")
+    try:
+        for i, f in enumerate(files):
+            progress(i / max(len(files), 1), desc=f"{f.name} ({i + 1}/{len(files)})")
+            prev = speaker_select.load_analysis(f.stem)
+            if prev and prev.get("confirmed") and not prev.get("auto"):
+                kept += 1
+                continue
+            try:
+                res = speaker_select.auto_select_file(f)
+            except Exception as e:
+                import traceback
+                traceback.print_exc()
+                lines.append(t(DEFAULT_LANG, "speaker_auto_error", file=f.name, err=e))
+                continue
+            done += 1
+            fo = res.get("foreign", [])
+            if res.get("clusters") and not res.get("target"):
+                best = max((c["sim_to_target"] for c in res["clusters"] if c.get("sim_to_target") is not None), default=None)
+                lines.append(t(DEFAULT_LANG, "speaker_auto_none", file=f.name,
+                               best="-" if best is None else f"{best:.2f}"))
+            else:
+                lines.append(t(DEFAULT_LANG, "speaker_auto_line", file=f.name,
+                               target=[k + 1 for k in res.get("target", [])] or "-", n=len(fo),
+                               sec=f"{sum(e - s for s, e in fo):.0f}"))
+    finally:
+        speaker_select.release_model()
+    lines.append(t(DEFAULT_LANG, "speaker_auto_done", n=done, kept=kept))
+    return view("\n".join(lines))
+
+
 SEGMENT_WORKER_PATH = Path(__file__).resolve().parent / "modules" / "segment_and_transcribe.py"
 
 
@@ -934,7 +978,9 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
             reg(speaker_file_dd, "label", "speaker_file_label")
             speaker_analyze_btn = gr.Button(t(DEFAULT_LANG, "speaker_analyze_btn"), variant="primary")
             reg(speaker_analyze_btn, "value", "speaker_analyze_btn")
-            speaker_status = gr.Textbox(label=t(DEFAULT_LANG, "log_label"), lines=3, interactive=False)
+            speaker_auto_btn = gr.Button(t(DEFAULT_LANG, "speaker_auto_btn"))
+            reg(speaker_auto_btn, "value", "speaker_auto_btn")
+            speaker_status = gr.Textbox(label=t(DEFAULT_LANG, "log_label"), lines=6, interactive=False)
             reg(speaker_status, "label", "log_label")
             speaker_slot_components = []
             speaker_checks = []
@@ -959,6 +1005,7 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
             reg(speaker_foreign_table, "headers_speaker", None)
             _speaker_outputs = [speaker_status, *speaker_slot_components, speaker_foreign_table]
             speaker_analyze_btn.click(fn=handle_speaker_analyze, inputs=[speaker_file_dd], outputs=_speaker_outputs)
+            speaker_auto_btn.click(fn=handle_speaker_auto, inputs=[speaker_file_dd], outputs=_speaker_outputs)
             speaker_file_dd.change(fn=handle_speaker_show, inputs=[speaker_file_dd], outputs=_speaker_outputs)
             speaker_apply_btn.click(fn=handle_speaker_apply, inputs=[speaker_file_dd, *speaker_checks],
                                     outputs=_speaker_outputs)

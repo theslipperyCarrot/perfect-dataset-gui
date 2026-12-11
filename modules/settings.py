@@ -65,6 +65,8 @@ SETTINGS_SPEC = {
     "SPEAKER_WINDOW_S": (config.SPEAKER_WINDOW_S, 0.8, 4.0, 0.1, "speaker", 1),
     "SPEAKER_HOP_S": (config.SPEAKER_HOP_S, 0.2, 2.0, 0.1, "speaker", 1),
     "SPEAKER_CLUSTER_DIST": (config.SPEAKER_CLUSTER_DIST, 0.2, 0.9, 0.05, "speaker", 2),
+    "SPEAKER_TARGET_MIN_SIM": (config.SPEAKER_TARGET_MIN_SIM, 0.2, 0.95, 0.05, "speaker", 2),
+    "SPEAKER_AUTO_APPLY": (config.SPEAKER_AUTO_APPLY, 0, 1, 1, "speaker", 0),
     # --- Qualitäts-Schwellwerte (Tab 4) ---
     "NISQA_MOS_RED_THRESHOLD": (config.NISQA_MOS_RED_THRESHOLD, 1.0, 5.0, 0.1, "quality", 1),
     "CTC_CHECK_ENABLED": (config.CTC_CHECK_ENABLED, 0, 1, 1, "quality", 0),

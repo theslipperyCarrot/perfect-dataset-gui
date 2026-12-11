@@ -87,7 +87,7 @@ STRINGS = {
             "Stimm-Fingerabdruck (ECAPA, speechbrain) und gruppiert ähnliche Stimmen. Hör dir je Gruppe die Beispiele an "
             "und hake an, welche Gruppe(n) die **Zielstimme** sind. Alles andere gilt als „fremd“ und wird in Tab 3 nicht "
             "in Clips geschnitten (Wörter dort entfallen, Clips enden davor bzw. beginnen danach).\n\n"
-            "Ohne bestätigte Auswahl ändert sich in Tab 3 nichts. Beim ersten Gebrauch wird das Stimm-Modell (~80 MB) "
+            "Die einmal gewählte Zielstimme wird gemerkt und **automatisch auf alle weiteren Dateien angewendet**: ALLE anderen Stimmen werden entfernt, auch solche, die nur in späteren Dateien vorkommen (Knopf unten oder automatisch beim Segmentieren/Export). Ohne gemerkte Zielstimme ändert sich in Tab 3 nichts. Beim ersten Gebrauch wird das Stimm-Modell (~80 MB) "
             "nach `models/` geladen. Sprecherwechsel werden auf etwa eine halbe Sekunde genau gefunden und an die "
             "Mitte der nächsten echten Pause gelegt. Zu viele Gruppen sind unkritisch (mehrere Haken setzen); sind zwei "
             "Sprecher in einer Gruppe vermischt, den Einstellungswert „Gruppierung: Abstand“ verkleinern."
@@ -107,6 +107,12 @@ STRINGS = {
         "speaker_single": "Nur eine Stimme gefunden — es gibt nichts auszuwählen, Tab 3 arbeitet unverändert.",
         "speaker_applied": "Übernommen: {summary}",
         "speaker_next_hint": "Bitte die Beispiele anhören, die Zielstimme(n) anhaken und „Auswahl übernehmen“ klicken.",
+        "speaker_auto_btn": "Alle übrigen Dateien automatisch nach der Zielstimme bereinigen",
+        "speaker_auto_no_target": "Noch keine Zielstimme gemerkt: bei EINER Datei die Zielstimme anhaken und „Auswahl übernehmen“ klicken, danach geht es automatisch für alle anderen.",
+        "speaker_auto_line": "{file}: Zielgruppe(n) {target}, fremd {n} Abschnitt(e) / {sec} s",
+        "speaker_auto_none": "{file}: ⚠ keine Gruppe passt zur Zielstimme (beste Ähnlichkeit {best}) — ganze Datei gilt als fremd",
+        "speaker_auto_error": "{file}: ✗ Fehler: {err}",
+        "speaker_auto_done": "Fertig: {n} Datei(en) automatisch bearbeitet, {kept} manuell bestätigte unverändert. Details und Ähnlichkeitswerte stehen im Log.",
         "speaker_pick_none": "Bitte mindestens eine Gruppe als Zielstimme anhaken.",
         "tab3_title": "3. Segmentierung + Transkription",
         "tab3_desc": (
@@ -272,6 +278,10 @@ STRINGS = {
         "setting_SPEAKER_HOP_S_info": "Abstand der Fenster; bestimmt die zeitliche Genauigkeit der Sprecherwechsel (vor dem Einrasten auf die leiseste Stelle).",
         "setting_SPEAKER_CLUSTER_DIST_label": "Gruppierung: Abstand",
         "setting_SPEAKER_CLUSTER_DIST_info": "Kosinus-Abstand, ab dem zwei Stimmen als verschieden gelten. Kleiner = mehr Gruppen (zu fein: mehrere Haken setzen), größer = weniger (zu grob: zwei Sprecher in einer Gruppe).",
+        "setting_SPEAKER_TARGET_MIN_SIM_label": "Zielstimme: Mindest-Ähnlichkeit",
+        "setting_SPEAKER_TARGET_MIN_SIM_info": "Ähnlichkeit (Kosinus, 0-1) einer Stimm-Gruppe zur gemerkten Zielstimme, ab der sie als Zielstimme gilt; ALLES andere wird entfernt. Höher = strenger (mehr Material fliegt raus), niedriger = großzügiger (fremde Stimmen könnten bleiben). Das Log zeigt je Datei die gemessenen Werte (\u201e[speaker] AUTO ...\u201c).",
+        "setting_SPEAKER_AUTO_APPLY_label": "Zielstimme automatisch auf alle Dateien anwenden (1/0)",
+        "setting_SPEAKER_AUTO_APPLY_info": "1 = Dateien ohne bestätigte Auswahl werden in Tab 3 und beim Export automatisch nach der gemerkten Zielstimme bereinigt (alle anderen Stimmen entfernt). 0 = nur bestätigte Dateien.",
         "setting_SILENCE_TRIM_TOP_DB_label": "Rand-Trim-Schwelle (dB)",
         "setting_SILENCE_TRIM_TOP_DB_info": "Wie viel leiser als der lauteste Punkt im Clip als 'Stille' gilt und an den Rändern abgeschnitten wird.",
         "setting_SILENCE_TRIM_MAX_S_label": "Max. Rand-Trim (s)",
@@ -412,6 +422,12 @@ STRINGS = {
         "speaker_single": "Only one voice found — nothing to select, Tab 3 works unchanged.",
         "speaker_applied": "Applied: {summary}",
         "speaker_next_hint": "Listen to the examples, tick the target voice(s), then click \"Apply selection\".",
+        "speaker_auto_btn": "Clean all other files automatically by the target voice",
+        "speaker_auto_no_target": "No target voice remembered yet: tick the target voice for ONE file and click \"Apply selection\"; after that this works automatically for all other files.",
+        "speaker_auto_line": "{file}: target group(s) {target}, foreign {n} section(s) / {sec} s",
+        "speaker_auto_none": "{file}: ⚠ no group matches the target voice (best similarity {best}) — whole file counts as foreign",
+        "speaker_auto_error": "{file}: ✗ error: {err}",
+        "speaker_auto_done": "Done: {n} file(s) processed automatically, {kept} manually confirmed ones left unchanged. Details and similarity values are in the log.",
         "speaker_pick_none": "Please tick at least one group as the target voice.",
         "tab3_title": "3. Segmentation + Transcription",
         "tab3_desc": (
@@ -575,6 +591,10 @@ STRINGS = {
         "setting_SPEAKER_HOP_S_info": "Spacing of the windows; sets the time accuracy of speaker changes (before snapping to the quietest spot).",
         "setting_SPEAKER_CLUSTER_DIST_label": "Grouping: distance",
         "setting_SPEAKER_CLUSTER_DIST_info": "Cosine distance above which two voices count as different. Smaller = more groups (too fine: tick several), larger = fewer (too coarse: two speakers in one group).",
+        "setting_SPEAKER_TARGET_MIN_SIM_label": "Target voice: min similarity",
+        "setting_SPEAKER_TARGET_MIN_SIM_info": "Similarity (cosine, 0-1) of a voice group to the remembered target voice above which it counts as the target; EVERYTHING else is removed. Higher = stricter (more material removed), lower = more generous (foreign voices might stay). The log shows the measured values per file (\"[speaker] AUTO ...\").",
+        "setting_SPEAKER_AUTO_APPLY_label": "Apply target voice to all files automatically (1/0)",
+        "setting_SPEAKER_AUTO_APPLY_info": "1 = files without a confirmed selection are cleaned automatically by the remembered target voice in Tab 3 and on export (all other voices removed). 0 = confirmed files only.",
         "setting_SILENCE_TRIM_TOP_DB_label": "Edge trim threshold (dB)",
         "setting_SILENCE_TRIM_TOP_DB_info": "How much quieter than the loudest point in the clip counts as 'silence' and gets trimmed off the edges.",
         "setting_SILENCE_TRIM_MAX_S_label": "Max. edge trim (s)",

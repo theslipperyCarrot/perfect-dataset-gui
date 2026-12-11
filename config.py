@@ -20,7 +20,7 @@ from pathlib import Path
 # Semantisch: <1.0.0 solange kein vollständiger Echtdurchlauf (alle 5 Tabs,
 # echtes Audio) bestätigt wurde. Wird in Snapshot-Namen mit eingebettet,
 # siehe modules/snapshot.py, und im GUI-Header angezeigt.
-PROJECT_VERSION = "0.29.0"
+PROJECT_VERSION = "0.30.0"
 
 # --- Verzeichnisstruktur ---
 BASE_DIR = Path(__file__).resolve().parent
@@ -274,6 +274,12 @@ BREATH_MIN_S = 0.15
 SPEAKER_WINDOW_S = 1.5
 SPEAKER_HOP_S = 0.5
 SPEAKER_CLUSTER_DIST = 0.5
+# SPEAKER_TARGET_MIN_SIM: Ähnlichkeit (Kosinus) einer Stimm-Gruppe zur gemerkten
+# Zielstimme, ab der sie als Zielstimme gilt (0.30.0; alles andere wird entfernt).
+# SPEAKER_AUTO_APPLY: 1 = Dateien ohne bestätigte Auswahl werden in Tab 3/Export
+# automatisch nach der gemerkten Zielstimme bereinigt.
+SPEAKER_TARGET_MIN_SIM = 0.55
+SPEAKER_AUTO_APPLY = 1
 
 # --- CTC-Check (seit 0.28.0, läuft im Round-Trip-Knopf mit) ---
 # Erzwungene Ausrichtung des Transkripts (wav2vec2-CTC, dasselbe Modell wie

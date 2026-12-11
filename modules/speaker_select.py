@@ -48,7 +48,7 @@ EXAMPLE_MAX_S = 6.0
 # Fenster gilt als "Sprache", wenn mindestens so viel Anteil über der Pausenschwelle liegt
 MIN_SPEECH_FRACTION = 0.6
 # Ähnlichkeit (Kosinus) zur gemerkten Zielstimme, ab der eine Gruppe vorgewählt wird
-PRESELECT_MIN_SIM = 0.55
+PRESELECT_MIN_SIM = 0.55  # (Rückfall; seit 0.30.0 steuert die Einstellung SPEAKER_TARGET_MIN_SIM)
 # Sicherheitsrand um fremde Abschnitte (s)
 FOREIGN_MARGIN_S = 0.05
 # Suche nach der leisesten Stelle um einen Sprecherwechsel (s)
@@ -270,18 +270,45 @@ def merge_adjacent(segs):
 # Analyse einer Datei
 # ---------------------------------------------------------------------
 
+def target_min_sim() -> float:
+    try:
+        return float(settings.get("SPEAKER_TARGET_MIN_SIM"))
+    except Exception:
+        return PRESELECT_MIN_SIM
+
+
+def _log_auto(name: str, res: dict):
+    cl = res.get("clusters", [])
+    sims = ", ".join(f"{c['id'] + 1}: {c['sim_to_target']:.2f}" if c.get("sim_to_target") is not None else f"{c['id'] + 1}: -"
+                     for c in cl)
+    fo = res.get("foreign", [])
+    print(f"[speaker] AUTO {name}: Ähnlichkeit zur Zielstimme je Gruppe [{sims}] (Schwelle {target_min_sim():.2f}) -> "
+          f"Zielgruppe(n) {[k + 1 for k in res.get('target', [])] or 'KEINE'}; "
+          f"fremd: {len(fo)} Abschnitt(e), {sum(e - s for s, e in fo):.1f} s", flush=True)
+    if cl and not res.get("target"):
+        best = max((c["sim_to_target"] for c in cl if c.get("sim_to_target") is not None), default=None)
+        print(f"[speaker] WARNUNG {name}: keine Gruppe passt zur Zielstimme (beste Ähnlichkeit "
+              f"{'-' if best is None else f'{best:.2f}'}) — die ganze Datei gilt als fremd und liefert keine Clips. "
+              f"Ist die Zielstimme doch enthalten, SPEAKER_TARGET_MIN_SIM senken.", flush=True)
+
+
 def _paths(stem: str):
     return SPEAKERS_DIR / f"{stem}.json", SPEAKERS_DIR / f"{stem}.npz", SPEAKERS_DIR / stem
 
 
-def analyze_file(processed_path: Path, progress_cb=None) -> dict:
+def analyze_file(processed_path: Path, progress_cb=None, auto: bool = False) -> dict:
     """Analysiert eine Datei, schreibt json/npz/Beispiele und gibt das Ergebnis
-    zurück (siehe load_analysis)."""
+    zurück (siehe load_analysis). auto=True (seit 0.30.0): Zielgruppen werden
+    OHNE Nutzerbestätigung allein anhand der Ähnlichkeit zur gemerkten Zielstimme
+    gewählt (alle anderen Stimmen gelten als fremd); braucht target.npy."""
     win_s = float(settings.get("SPEAKER_WINDOW_S"))
     hop_s = float(settings.get("SPEAKER_HOP_S"))
     dist = float(settings.get("SPEAKER_CLUSTER_DIST"))
     stem = processed_path.stem
     SPEAKERS_DIR.mkdir(parents=True, exist_ok=True)
+    if auto and load_target_centroid() is None:
+        raise ValueError("Keine gemerkte Zielstimme (target.npy) — erst bei einer Datei die Zielstimme wählen "
+                         "und „Auswahl übernehmen“ klicken.")
 
     audio = load_audio_16k(processed_path)
     total = len(audio) / SR
@@ -291,7 +318,8 @@ def analyze_file(processed_path: Path, progress_cb=None) -> dict:
           f"{len(keep)} mit Sprache", flush=True)
     if len(keep) < 2:
         result = {"file": processed_path.name, "duration_s": total, "clusters": [], "segments": [],
-                  "window_s": win_s, "hop_s": hop_s, "target": [], "foreign": []}
+                  "window_s": win_s, "hop_s": hop_s, "target": [], "foreign": [],
+                  "confirmed": bool(auto), "auto": bool(auto)}
         _save(stem, result, None)
         return result
 
@@ -336,11 +364,12 @@ def analyze_file(processed_path: Path, progress_cb=None) -> dict:
     for c in clusters:
         c["examples"] = examples.get(c["id"], [])
 
+    min_sim = target_min_sim()
     if ref is not None:
-        target = [c["id"] for c in clusters if c["sim_to_target"] is not None and c["sim_to_target"] >= PRESELECT_MIN_SIM]
+        target = [c["id"] for c in clusters if c["sim_to_target"] is not None and c["sim_to_target"] >= min_sim]
     else:
         target = []
-    if not target and clusters:
+    if not target and clusters and not auto:
         target = [0]
 
     result = {
@@ -348,12 +377,14 @@ def analyze_file(processed_path: Path, progress_cb=None) -> dict:
         "cluster_dist": dist,
         "clusters": clusters,
         "segments": [[round(s, 3), round(e, 3), int(k)] for s, e, k in segs],
-        "target": target, "foreign": [], "confirmed": False,
+        "target": target, "foreign": [], "confirmed": bool(auto), "auto": bool(auto),
     }
     result["foreign"] = compute_foreign(result["segments"], target)
     _save(stem, result, {"starts": kept_starts, "labels": labels, "emb": emb, "centroids": centroids})
     print(f"[speaker] {processed_path.name}: {k_count} Stimm-Gruppe(n): "
           + ", ".join(f"{c['id'] + 1}: {c['duration_s']:.0f} s" for c in clusters), flush=True)
+    if auto:
+        _log_auto(processed_path.name, result)
     return result
 
 
@@ -450,13 +481,56 @@ def load_target_centroid():
         return None
 
 
+def auto_select_file(processed_path: Path, progress_cb=None) -> dict:
+    """Wählt für eine Datei die Zielgruppen automatisch (Ähnlichkeit zur gemerkten
+    Zielstimme >= SPEAKER_TARGET_MIN_SIM) und bestätigt sie. Eine bereits
+    vorhandene Analyse wird wiederverwendet (nur die Auswahl wird neu berechnet,
+    ohne neues Einbetten); sonst wird die Datei analysiert."""
+    ref = load_target_centroid()
+    if ref is None:
+        raise ValueError("Keine gemerkte Zielstimme (target.npy).")
+    stem = processed_path.stem
+    res = load_analysis(stem)
+    jp, np_path, _ = _paths(stem)
+    if res and res.get("clusters") and np_path.exists():
+        cent = np.load(np_path)["centroids"]
+        min_sim = target_min_sim()
+        for c in res["clusters"]:
+            if c["id"] < len(cent):
+                c["sim_to_target"] = round(float(cent[c["id"]] @ ref), 3)
+        res["target"] = [c["id"] for c in res["clusters"]
+                         if c.get("sim_to_target") is not None and c["sim_to_target"] >= min_sim]
+        res["foreign"] = compute_foreign(res["segments"], res["target"])
+        res["confirmed"], res["auto"] = True, True
+        with open(jp, "w", encoding="utf-8") as fh:
+            json.dump(res, fh, ensure_ascii=False, indent=2)
+        _log_auto(processed_path.name, res)
+        return res
+    return analyze_file(processed_path, progress_cb=progress_cb, auto=True)
+
+
 def foreign_for_file(processed_name: str) -> list:
-    """Für Tab 3: fremde Intervalle [(s, e), ...] einer Datei, aber NUR wenn die
-    Auswahl bestätigt wurde (sonst bleibt das Verhalten unverändert)."""
+    """Fremde Intervalle [(s, e), ...] einer Datei (Tab 3 und Export). Bestätigte
+    Auswahl (manuell ODER automatisch) wird verwendet. Ist noch nichts bestätigt,
+    aber eine Zielstimme gemerkt und SPEAKER_AUTO_APPLY = 1, wird die Auswahl
+    automatisch getroffen (seit 0.30.0: alle Stimmen außer der Zielstimme raus).
+    Sonst bleibt das Verhalten unverändert (keine Entfernung)."""
     res = load_analysis(Path(processed_name).stem)
-    if not res or not res.get("confirmed"):
-        return []
-    return [(float(s), float(e)) for s, e in res.get("foreign", [])]
+    if res and res.get("confirmed"):
+        return [(float(s), float(e)) for s, e in res.get("foreign", [])]
+    try:
+        if int(settings.get("SPEAKER_AUTO_APPLY")) == 1 and load_target_centroid() is not None:
+            path = Path(config.PROCESSED_DIR) / processed_name
+            if path.exists():
+                try:
+                    res = auto_select_file(path)
+                finally:
+                    release_model()
+                return [(float(s), float(e)) for s, e in res.get("foreign", [])]
+    except Exception as e:
+        print(f"[speaker] Automatische Sprecher-Auswahl für {processed_name} fehlgeschlagen "
+              f"({type(e).__name__}: {e}) — Datei bleibt unverändert.", flush=True)
+    return []
 
 
 def summarize(res: dict) -> str:
