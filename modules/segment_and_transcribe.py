@@ -244,6 +244,7 @@ def _build_clip_ranges(
     comma_min_gap: float,
     gap_fn=None,
     max_chars: int = 200,
+    hard_after=None,
 ) -> list[tuple[int, int]]:
     """Wort-Index-Bereiche der Clips. gap_fn(k) -> Pausenlänge (s) im Audio
     zwischen Wort k und k+1 (siehe _acoustic_gap); ohne gap_fn wird die
@@ -252,6 +253,9 @@ def _build_clip_ranges(
     if n == 0:
         return []
     acoustic = gap_fn is not None
+    # hard_after: Wortindizes k, nach denen IMMER getrennt wird (z.B. fremder
+    # Sprecher zwischen Wort k und k+1, seit 0.27.0).
+    hard = set(hard_after or ())
 
     def gap_after(k):
         return gap_fn(k) if acoustic else words[k + 1]["start"] - words[k]["end"]
@@ -266,13 +270,18 @@ def _build_clip_ranges(
     while i < n:
         last = i
         chars = len(words[i]["text"].strip())
-        while (last + 1 < n and words[last + 1]["end"] - words[i]["start"] <= max_duration
+        while (last + 1 < n and last not in hard
+               and words[last + 1]["end"] - words[i]["start"] <= max_duration
                and chars + 1 + len(words[last + 1]["text"].strip()) <= max_chars):
             last += 1
             chars += 1 + len(words[last]["text"].strip())
         if last == n - 1:
             ranges.append((i, n - 1))
             break
+        if last in hard:
+            ranges.append((i, last))
+            i = last + 1
+            continue
         cands = [b for b in range(i, last + 1) if words[b]["end"] - words[i]["start"] >= min_duration]
         k = last
         if cands:
@@ -292,7 +301,7 @@ def _build_clip_ranges(
     merged: list[tuple[int, int]] = []
     for a, b in ranges:
         dur = words[b]["end"] - words[a]["start"]
-        if merged and dur < min_duration:
+        if merged and dur < min_duration and merged[-1][1] not in hard:
             pa, _pb = merged[-1]
             if words[b]["end"] - words[pa]["start"] <= max_duration:
                 merged[-1] = (pa, b)
@@ -541,21 +550,25 @@ def _shared_cut(ctx: _BoundaryCtx, l_end: float, l_dur: float, r_start: float, r
 
 
 def _cut_after_word_rest(ctx: _BoundaryCtx, l_end: float, pause_end: float, r_start: float) -> float:
-    """Schnitt NACH dem Rest eines Worts, dessen Verschlussphase (kurze "Pause")
-    vorausging ("beschlagnahm|t"): Das Wortende meldet whisperX brauchbar, der
-    Verschlusslaut (Burst + Hauch) liegt zwischen Pausenende und Wortende. Der
-    Schnitt kommt an die leiseste Stelle zwischen Wortende - 20 ms und
-    Wortende + 100 ms (höchstens 30 ms hinter dem gemeldeten Anfang des
-    Folgeworts), mindestens 60 ms nach dem Ende der Pause. 0.26.2 suchte nur
-    VOR dem Folgewort und schnitt genau am Beginn des "t"-Bursts (Praxistest)."""
-    lo = max(l_end - 0.02, pause_end + 0.06)
-    hi = max(lo, min(l_end + 0.10, r_start + 0.03))
+    """Schnitt am Wortrest hinter einer Verschlussphase ("beschlagnahm|t") —
+    KOMPROMISS seit 0.26.4: Schnitt knapp VOR dem gemeldeten Wortende, an der
+    leisesten Stelle in [Wortende - 60 ms, Wortende - 10 ms] (frühestens 40 ms
+    nach Pausenende, nie hinter dem gemeldeten Anfang des Folgeworts).
+
+    Hintergrund (Praxistests 0.26.2/0.26.3): Burst/Hauch des "t" und der Beginn
+    des nächsten Worts ("Das") berühren sich praktisch; whisperX meldet den
+    Wortanfang oft 50-100 ms zu spät. Schnitt früh -> ein Rest des "t" fehlt,
+    Schnitt spät -> ein Stück "D" hängt im falschen Clip (und fehlt im
+    nächsten). Letzteres ist schlimmer, deshalb lieber früh. Der Round-Trip-
+    Check lässt solche Clips rot, zur manuellen Prüfung."""
+    hi = min(l_end - 0.01, r_start - 0.02)
+    lo = min(max(l_end - 0.06, pause_end + 0.04), hi)
     i_lo, i_hi = _t2i(ctx, lo), _t2i(ctx, hi)
     if i_hi <= i_lo:
         return _nearest_zero_crossing(ctx, lo)
     idxs = np.arange(i_lo, i_hi + 1)
     times = idxs * ctx.hop_t
-    cost = ctx.env_db[idxs] - 1.5 * (times - lo) / max(hi - lo, 0.01)  # bei Gleichstand eher später
+    cost = ctx.env_db[idxs] + 1.0 * (times - lo) / max(hi - lo, 0.01)  # bei Gleichstand eher früher
     c = float(times[int(np.argmin(cost))])
     return _nearest_zero_crossing(ctx, c)
 
@@ -668,7 +681,7 @@ def _resolve_boundary(ctx: _BoundaryCtx, left, right, adjacent: bool = True):
 
 
 def _place_boundaries(
-    ctx: _BoundaryCtx, words: list[dict], ranges: list[tuple[int, int]],
+    ctx: _BoundaryCtx, words: list[dict], ranges: list[tuple[int, int]], hard_after=None,
 ) -> list[tuple[float, float, str, str]]:
     """Liefert je Wortbereich (start_s, end_s, modus_start, modus_ende)."""
     n = len(ranges)
@@ -689,7 +702,7 @@ def _place_boundaries(
     ends[n - 1], _, mode_e[n - 1] = _resolve_boundary(ctx, last(n - 1), None)
 
     for i in range(n - 1):
-        adjacent = ranges[i + 1][0] == ranges[i][1] + 1
+        adjacent = ranges[i + 1][0] == ranges[i][1] + 1 and ranges[i][1] not in (hard_after or ())
         e, s, mode = _resolve_boundary(ctx, last(i), first(i + 1), adjacent=adjacent)
         ends[i], starts[i + 1] = e, s
         mode_e[i] = mode_s[i + 1] = mode
@@ -989,6 +1002,34 @@ def _apply_breath_reduction(audio: np.ndarray, sr: int, breaths):
     return out
 
 
+def _drop_foreign_words(words: list[dict], foreign: list[tuple[float, float]]):
+    """Entfernt Wörter, deren Mitte in einem fremden Abschnitt liegt (Sprecher-
+    Auswahl, Tab 2b). Gibt (Wörter, hard_after) zurück: Wortindizes k, nach denen
+    getrennt werden MUSS, weil zwischen Wort k und k+1 fremde Sprache liegt."""
+    kept = [w for w in words
+            if not any(fs <= (w["start"] + w["end"]) / 2.0 <= fe for fs, fe in foreign)]
+    hard = set()
+    for k in range(len(kept) - 1):
+        a, b = kept[k]["end"], kept[k + 1]["start"]
+        if any(fs < b and fe > a for fs, fe in foreign):
+            hard.add(k)
+    return kept, hard
+
+
+def _clamp_to_foreign(start: float, end: float, first_start: float, foreign: list[tuple[float, float]]):
+    """Schneidet einen Clip von fremden Abschnitten frei: liegt der fremde
+    Abschnitt vor dem ersten Wort des Clips, rückt der Anfang dahinter, sonst
+    das Ende davor."""
+    for fs, fe in foreign:
+        if fe <= start or fs >= end:
+            continue
+        if (fs + fe) / 2.0 <= first_start:
+            start = max(start, fe)
+        else:
+            end = min(end, fs)
+    return start, end
+
+
 def process_file(processed_path: Path, device: str = "cuda", language: str = WHISPERX_LANGUAGE) -> list[ClipEntry]:
     intervals = _get_vad_speech_intervals(processed_path)
     print(f"[segment] {processed_path.name}: {len(intervals)} VAD-Sprachintervall(e) gefunden")
@@ -1004,6 +1045,25 @@ def process_file(processed_path: Path, device: str = "cuda", language: str = WHI
         print(f"[segment] {processed_path.name}: whisperX lieferte keine Wörter -> 0 Clips")
         return []
     words = _clamp_words_to_vad(words, intervals)
+
+    # Sprecher-Auswahl (Tab 2b): Wörter fremder Sprecher entfallen, an den
+    # Stellen wird erzwungen getrennt. Ohne bestätigte Auswahl: unverändert.
+    foreign = []
+    hard_after = set()
+    try:
+        from modules import speaker_select
+        foreign = speaker_select.foreign_for_file(processed_path.name)
+    except Exception as e:
+        print(f"[segment] {processed_path.name}: Sprecher-Auswahl nicht lesbar ({e}) -> ignoriert", flush=True)
+    if foreign:
+        n_before = len(words)
+        words, hard_after = _drop_foreign_words(words, foreign)
+        print(f"[segment] {processed_path.name}: Sprecher-Auswahl aktiv: {len(foreign)} fremde Abschnitt(e) "
+              f"({sum(e - s for s, e in foreign):.1f} s), {n_before - len(words)} Wort/Wörter entfallen, "
+              f"{len(hard_after)} erzwungene Trennstelle(n)", flush=True)
+        if not words:
+            print(f"[segment] {processed_path.name}: nach der Sprecher-Auswahl keine Wörter -> 0 Clips")
+            return []
 
     max_duration = settings.get("MAX_CLIP_DURATION_S")
     min_duration = settings.get("MIN_CLIP_DURATION_S")
@@ -1043,14 +1103,14 @@ def process_file(processed_path: Path, device: str = "cuda", language: str = WHI
           f"(Sprachschwelle {ctx.thr_db:.0f} dB)", flush=True)
     ranges = _build_clip_ranges(
         words, max_duration, min_duration, silence_gap, comma_min_gap,
-        gap_fn=lambda k: _acoustic_gap(ctx, words, k),
+        gap_fn=lambda k: _acoustic_gap(ctx, words, k), hard_after=hard_after,
     )
     print(f"[segment] {processed_path.name}: {len(ranges)} Clip(s) aus Wort-Timestamps "
           f"gebaut (max. {max_duration}s, min. {min_duration}s)")
     if not ranges:
         return []
 
-    placed = _place_boundaries(ctx, words, ranges)
+    placed = _place_boundaries(ctx, words, ranges, hard_after=hard_after)
     for note in ctx.notes:
         print(f"[segment] {note}")
 
@@ -1060,6 +1120,12 @@ def process_file(processed_path: Path, device: str = "cuda", language: str = WHI
 
     entries = []
     for idx, ((a, b), (start, end, mode_s, mode_e)) in enumerate(zip(ranges, placed)):
+        if foreign:
+            c_start, c_end = _clamp_to_foreign(start, end, words[a]["start"], foreign)
+            if c_end - c_start > 0.2 and (c_start != start or c_end != end):
+                print(f"[segment] {processed_path.stem}_{idx:03d}: an fremden Abschnitt angepasst "
+                      f"({start:.2f}-{end:.2f} -> {c_start:.2f}-{c_end:.2f})", flush=True)
+                start, end = c_start, c_end
         start_sample = max(0, int(start * sr))
         end_sample = min(len(audio), int(end * sr))
         clip_audio = audio[start_sample:end_sample]

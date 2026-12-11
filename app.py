@@ -31,10 +31,11 @@ from modules.uvr_separation import process_files as uvr_process_files
 from modules.segment_and_transcribe import load_manifest, save_manifest, apply_edge_fade
 from modules.quality_score import score_all as nisqa_score_all
 from modules import settings
+from modules import speaker_select
 from export.export_dataset import export_all, XTTS_DIR, RVC_DIR
 from config import (
     WORKING_SAMPLE_RATE, EXPORT_SAMPLE_RATES, EXPORT_DIR, DATA_DIR, SEGMENTS_DIR, PROJECT_VERSION,
-    SUPPORTED_TRANSCRIPTION_LANGUAGES, WHISPERX_LANGUAGE,
+    SUPPORTED_TRANSCRIPTION_LANGUAGES, WHISPERX_LANGUAGE, PROCESSED_DIR,
 )
 from i18n import t
 from modules import pdg_log
@@ -249,6 +250,97 @@ def handle_processed_save(table_data):
             deleted += 1
     msg = f"{deleted} gelöscht."
     return msg, _processed_table_rows()
+
+
+
+# ---------------------------------------------------------------------
+# Tab 2b: Sprecher wählen (seit 0.27.0)
+# ---------------------------------------------------------------------
+SPEAKER_SLOTS = speaker_select.MAX_CLUSTERS
+
+
+def _speaker_file_choices():
+    return [f.name for f in list_processed_files()]
+
+
+def _speaker_view(res, status):
+    """Flache Liste von Updates: [status] + je Slot [Gruppe, Titel, 3x Audio, Haken] + [Tabelle]."""
+    lang = DEFAULT_LANG
+    out = [status]
+    clusters = (res or {}).get("clusters", [])
+    target = set((res or {}).get("target", []))
+    for k in range(SPEAKER_SLOTS):
+        if k < len(clusters):
+            c = clusters[k]
+            sim = c.get("sim_to_target")
+            title = t(lang, "speaker_group_title", n=k + 1, dur=f"{c['duration_s']:.0f}",
+                      sim=(t(lang, "speaker_sim", sim=f"{sim:.2f}") if sim is not None else ""))
+            ex = list(c.get("examples", []))[:3]
+            auds = [gr.update(value=str(Path(ex[i]).resolve()) if i < len(ex) and Path(ex[i]).exists() else None,
+                              visible=i < len(ex)) for i in range(3)]
+            out += [gr.update(visible=True), gr.update(value=title), *auds, gr.update(value=(k in target))]
+        else:
+            out += [gr.update(visible=False), gr.update(value=""),
+                    gr.update(value=None, visible=False), gr.update(value=None, visible=False),
+                    gr.update(value=None, visible=False), gr.update(value=False)]
+    rows = [[round(s_, 2), round(e_, 2)] for s_, e_ in (res or {}).get("foreign", [])]
+    out.append(gr.update(value=rows))
+    return out
+
+
+def handle_speaker_refresh():
+    names = _speaker_file_choices()
+    return gr.update(choices=names, value=(names[0] if names else None))
+
+
+def handle_speaker_show(filename):
+    """Vorhandene Analyse einer Datei anzeigen (ohne neu zu rechnen)."""
+    if not filename:
+        return _speaker_view(None, t(DEFAULT_LANG, "speaker_no_files"))
+    res = speaker_select.load_analysis(Path(filename).stem)
+    if res is None:
+        return _speaker_view(None, t(DEFAULT_LANG, "speaker_no_analysis"))
+    return _speaker_view(res, speaker_select.summarize(res) + ("" if res.get("confirmed") else "  (noch nicht übernommen)"))
+
+
+def handle_speaker_analyze(filename, progress=gr.Progress()):
+    if not filename:
+        return _speaker_view(None, t(DEFAULT_LANG, "speaker_no_files"))
+    path = Path(PROCESSED_DIR) / filename
+    if not path.exists():
+        return _speaker_view(None, t(DEFAULT_LANG, "speaker_no_files"))
+    progress(0, desc="...")
+    try:
+        res = speaker_select.analyze_file(
+            path, progress_cb=lambda i, n: progress(i / max(n, 1), desc=f"{filename}: {i}/{n}"))
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return _speaker_view(None, t(DEFAULT_LANG, "speaker_error", err=e))
+    finally:
+        speaker_select.release_model()
+    status = speaker_select.summarize(res)
+    if len(res.get("clusters", [])) <= 1:
+        status += "\n" + t(DEFAULT_LANG, "speaker_single")
+    else:
+        status += "\n" + t(DEFAULT_LANG, "speaker_next_hint")
+    return _speaker_view(res, status)
+
+
+def handle_speaker_apply(filename, *checks):
+    if not filename:
+        return _speaker_view(None, t(DEFAULT_LANG, "speaker_no_files"))
+    res = speaker_select.load_analysis(Path(filename).stem)
+    if res is None:
+        return _speaker_view(None, t(DEFAULT_LANG, "speaker_no_analysis"))
+    target = [k for k, v in enumerate(checks) if v and k < len(res.get("clusters", []))]
+    if res.get("clusters") and not target:
+        return _speaker_view(res, t(DEFAULT_LANG, "speaker_pick_none"))
+    res = speaker_select.apply_selection(Path(filename).stem, target)
+    print(f"[speaker] {filename}: Zielstimme = {[k + 1 for k in target]}, "
+          f"{len(res['foreign'])} fremde Abschnitt(e): "
+          + ", ".join(f"{a:.1f}-{b:.1f}" for a, b in res["foreign"][:40]), flush=True)
+    return _speaker_view(res, t(DEFAULT_LANG, "speaker_applied", summary=speaker_select.summarize(res)))
 
 
 SEGMENT_WORKER_PATH = Path(__file__).resolve().parent / "modules" / "segment_and_transcribe.py"
@@ -783,6 +875,47 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
             processed_refresh_btn.click(fn=handle_processed_refresh, inputs=[], outputs=[processed_table])
             processed_save_btn.click(fn=handle_processed_save, inputs=[processed_table], outputs=[demucs_log, processed_table])
 
+        with gr.TabItem(t(DEFAULT_LANG, "tab2b_title")) as tab2b:
+            reg(tab2b, "label", "tab2b_title")
+            tab2b_desc_md = gr.Markdown(t(DEFAULT_LANG, "tab2b_desc"))
+            reg(tab2b_desc_md, "value", "tab2b_desc")
+            speaker_file_dd = gr.Dropdown(
+                choices=_speaker_file_choices(), value=(_speaker_file_choices() or [None])[0],
+                label=t(DEFAULT_LANG, "speaker_file_label"),
+            )
+            reg(speaker_file_dd, "label", "speaker_file_label")
+            speaker_analyze_btn = gr.Button(t(DEFAULT_LANG, "speaker_analyze_btn"), variant="primary")
+            reg(speaker_analyze_btn, "value", "speaker_analyze_btn")
+            speaker_status = gr.Textbox(label=t(DEFAULT_LANG, "log_label"), lines=3, interactive=False)
+            reg(speaker_status, "label", "log_label")
+            speaker_slot_components = []
+            speaker_checks = []
+            for _k in range(SPEAKER_SLOTS):
+                with gr.Group(visible=False) as _grp:
+                    _title = gr.Markdown("")
+                    with gr.Row():
+                        _auds = [gr.Audio(label=f"{_k + 1}.{i + 1}", type="filepath", interactive=False,
+                                          visible=False) for i in range(3)]
+                    _cb = gr.Checkbox(label=t(DEFAULT_LANG, "speaker_target_cb"), value=False)
+                    reg(_cb, "label", "speaker_target_cb")
+                speaker_slot_components += [_grp, _title, *_auds, _cb]
+                speaker_checks.append(_cb)
+            speaker_apply_btn = gr.Button(t(DEFAULT_LANG, "speaker_apply_btn"), variant="primary")
+            reg(speaker_apply_btn, "value", "speaker_apply_btn")
+            speaker_foreign_table = gr.Dataframe(
+                headers=[t(DEFAULT_LANG, "speaker_col_start"), t(DEFAULT_LANG, "speaker_col_end")],
+                datatype=["number", "number"], type="array", interactive=False,
+                label=t(DEFAULT_LANG, "speaker_foreign_label"), value=[],
+            )
+            reg(speaker_foreign_table, "label", "speaker_foreign_label")
+            reg(speaker_foreign_table, "headers_speaker", None)
+            _speaker_outputs = [speaker_status, *speaker_slot_components, speaker_foreign_table]
+            speaker_analyze_btn.click(fn=handle_speaker_analyze, inputs=[speaker_file_dd], outputs=_speaker_outputs)
+            speaker_file_dd.change(fn=handle_speaker_show, inputs=[speaker_file_dd], outputs=_speaker_outputs)
+            speaker_apply_btn.click(fn=handle_speaker_apply, inputs=[speaker_file_dd, *speaker_checks],
+                                    outputs=_speaker_outputs)
+            tab2b.select(fn=handle_speaker_refresh, inputs=[], outputs=[speaker_file_dd])
+
         with gr.TabItem(t(DEFAULT_LANG, "tab3_title")) as tab3:
             reg(tab3, "label", "tab3_title")
             tab3_desc_md = gr.Markdown(t(DEFAULT_LANG, "tab3_desc"))
@@ -1011,7 +1144,7 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
             SETTINGS_ORDER = list(settings.SETTINGS_SPEC.keys())
             settings_inputs = {}
             settings_group_headers = {}
-            SETTINGS_GROUPS = ["segmentation", "music", "quality", "runs", "export"]
+            SETTINGS_GROUPS = ["segmentation", "music", "speaker", "quality", "runs", "export"]
             grouped_names = {g: [] for g in SETTINGS_GROUPS}
             for _name, _spec in settings.SETTINGS_SPEC.items():
                 grouped_names[_spec[4]].append(_name)
@@ -1191,6 +1324,8 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                     t(lang, "review_col_play"), t(lang, "review_col_nisqa"), t(lang, "review_col_whisper"),
                     t(lang, "review_col_delete"),
                 ]))
+            elif kind == "headers_speaker":
+                updates.append(gr.update(headers=[t(lang, "speaker_col_start"), t(lang, "speaker_col_end")]))
             elif kind == "music_choices":
                 updates.append(gr.update(choices=[
                     (t(lang, "music_mode_opt1"), "remove_music"),

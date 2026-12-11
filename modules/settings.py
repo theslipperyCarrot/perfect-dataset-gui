@@ -61,6 +61,10 @@ SETTINGS_SPEC = {
     "BREATH_ROOMTONE": (config.BREATH_ROOMTONE, 0, 1, 1, "music", 0),
     "BREATH_DETECT_THRESHOLD": (config.BREATH_DETECT_THRESHOLD, 0.05, 1.0, 0.05, "music", 2),
     "BREATH_MIN_S": (config.BREATH_MIN_S, 0.05, 0.6, 0.01, "music", 2),
+    # --- Sprecher-Auswahl (Tab 2b) ---
+    "SPEAKER_WINDOW_S": (config.SPEAKER_WINDOW_S, 0.8, 4.0, 0.1, "speaker", 1),
+    "SPEAKER_HOP_S": (config.SPEAKER_HOP_S, 0.2, 2.0, 0.1, "speaker", 1),
+    "SPEAKER_CLUSTER_DIST": (config.SPEAKER_CLUSTER_DIST, 0.2, 0.9, 0.05, "speaker", 2),
     # --- Qualitäts-Schwellwerte (Tab 4) ---
     "NISQA_MOS_RED_THRESHOLD": (config.NISQA_MOS_RED_THRESHOLD, 1.0, 5.0, 0.1, "quality", 1),
     "ASR_CONFIDENCE_RED_THRESHOLD": (config.ASR_CONFIDENCE_RED_THRESHOLD, 0.0, 1.0, 0.05, "quality", 2),

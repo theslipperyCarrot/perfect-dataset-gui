@@ -80,6 +80,34 @@ STRINGS = {
         "step_breath": "Atemzüge absenken (Respiro-en)",
         "demucs_btn": "Audio bereinigen",
         "processed_table_label": "Bereinigte Dateien (data/processed)",
+        "tab2b_title": "2b. Sprecher wählen",
+        "tab2b_desc": (
+            "Optional, aber empfohlen bei Aufnahmen mit mehreren Stimmen (Interviews, Nachrichten mit zwei Sprechern, "
+            "Zwischenrufe). Das Programm teilt die bereinigte Aufnahme in kurze Fenster, bildet pro Fenster einen "
+            "Stimm-Fingerabdruck (ECAPA, speechbrain) und gruppiert ähnliche Stimmen. Hör dir je Gruppe die Beispiele an "
+            "und hake an, welche Gruppe(n) die **Zielstimme** sind. Alles andere gilt als „fremd“ und wird in Tab 3 nicht "
+            "in Clips geschnitten (Wörter dort entfallen, Clips enden davor bzw. beginnen danach).\n\n"
+            "Ohne bestätigte Auswahl ändert sich in Tab 3 nichts. Beim ersten Gebrauch wird das Stimm-Modell (~80 MB) "
+            "nach `models/` geladen. Sprecherwechsel werden auf etwa eine halbe Sekunde genau gefunden und an die "
+            "leiseste Stelle in der Nähe gelegt. Zu viele Gruppen sind unkritisch (mehrere Haken setzen); sind zwei "
+            "Sprecher in einer Gruppe vermischt, den Einstellungswert „Gruppierung: Abstand“ verkleinern."
+        ),
+        "speaker_file_label": "Datei",
+        "speaker_analyze_btn": "Stimmen analysieren",
+        "speaker_apply_btn": "Auswahl übernehmen",
+        "speaker_group_title": "**Stimme {n}** — {dur} s Sprache{sim}",
+        "speaker_sim": " — Ähnlichkeit zur gemerkten Zielstimme: {sim}",
+        "speaker_target_cb": "Das ist die Zielstimme",
+        "speaker_foreign_label": "Fremde Abschnitte (werden in Tab 3 nicht geschnitten)",
+        "speaker_col_start": "Start (s)",
+        "speaker_col_end": "Ende (s)",
+        "speaker_no_files": "Keine bereinigten Dateien vorhanden (Tab 2).",
+        "speaker_no_analysis": "Für diese Datei gibt es noch keine Analyse — erst „Stimmen analysieren“.",
+        "speaker_error": "Fehler bei der Stimm-Analyse: {err}",
+        "speaker_single": "Nur eine Stimme gefunden — es gibt nichts auszuwählen, Tab 3 arbeitet unverändert.",
+        "speaker_applied": "Übernommen: {summary}",
+        "speaker_next_hint": "Bitte die Beispiele anhören, die Zielstimme(n) anhaken und „Auswahl übernehmen“ klicken.",
+        "speaker_pick_none": "Bitte mindestens eine Gruppe als Zielstimme anhaken.",
         "tab3_title": "3. Segmentierung + Transkription",
         "tab3_desc": (
             "Führt Silero-VAD-Segmentierung und whisperX-Transkription in einem "
@@ -230,6 +258,13 @@ STRINGS = {
         "setting_BREATH_DETECT_THRESHOLD_info": "Respiro-Schwelle. Kleiner = empfindlicher (findet leise Atemzüge, mehr Fehltreffer), größer = strenger. 1.0 = Atemerkennung aus. Auch in der Segmentierung aktiv: erkannte Atemzüge zählen dort nie als Sprache.",
         "setting_BREATH_MIN_S_label": "Atem: Mindestlänge (s)",
         "setting_BREATH_MIN_S_info": "Kürzere Atem-Treffer werden ignoriert.",
+        "settings_group_speaker": "Sprecher-Auswahl (Tab 2b)",
+        "setting_SPEAKER_WINDOW_S_label": "Sprecher: Fensterlänge (s)",
+        "setting_SPEAKER_WINDOW_S_info": "Länge der Analyse-Fenster. Kürzer = feiner bei Sprecherwechseln, aber unsichere Fingerabdrücke.",
+        "setting_SPEAKER_HOP_S_label": "Sprecher: Schritt (s)",
+        "setting_SPEAKER_HOP_S_info": "Abstand der Fenster; bestimmt die zeitliche Genauigkeit der Sprecherwechsel (vor dem Einrasten auf die leiseste Stelle).",
+        "setting_SPEAKER_CLUSTER_DIST_label": "Gruppierung: Abstand",
+        "setting_SPEAKER_CLUSTER_DIST_info": "Kosinus-Abstand, ab dem zwei Stimmen als verschieden gelten. Kleiner = mehr Gruppen (zu fein: mehrere Haken setzen), größer = weniger (zu grob: zwei Sprecher in einer Gruppe).",
         "setting_SILENCE_TRIM_TOP_DB_label": "Rand-Trim-Schwelle (dB)",
         "setting_SILENCE_TRIM_TOP_DB_info": "Wie viel leiser als der lauteste Punkt im Clip als 'Stille' gilt und an den Rändern abgeschnitten wird.",
         "setting_SILENCE_TRIM_MAX_S_label": "Max. Rand-Trim (s)",
@@ -334,6 +369,34 @@ STRINGS = {
         "step_breath": "Attenuate breaths (Respiro-en)",
         "demucs_btn": "Clean audio",
         "processed_table_label": "Cleaned files (data/processed)",
+        "tab2b_title": "2b. Choose speaker",
+        "tab2b_desc": (
+            "Optional but recommended for recordings with several voices (interviews, two-person news, interjections). "
+            "The cleaned recording is split into short windows, each gets a voice fingerprint (ECAPA, speechbrain), and "
+            "similar voices are grouped. Listen to the examples of each group and tick which group(s) are the **target "
+            "voice**. Everything else counts as \"foreign\" and is not cut into clips in Tab 3 (words there are dropped; "
+            "clips end before / start after).\n\n"
+            "Without a confirmed selection nothing changes in Tab 3. On first use the voice model (~80 MB) is "
+            "downloaded to `models/`. Speaker changes are located to about half a second and moved to the quietest "
+            "spot nearby. Too many groups are harmless (tick several); if two speakers are mixed in one group, lower "
+            "the setting \"Grouping: distance\"."
+        ),
+        "speaker_file_label": "File",
+        "speaker_analyze_btn": "Analyze voices",
+        "speaker_apply_btn": "Apply selection",
+        "speaker_group_title": "**Voice {n}** — {dur} s of speech{sim}",
+        "speaker_sim": " — similarity to remembered target voice: {sim}",
+        "speaker_target_cb": "This is the target voice",
+        "speaker_foreign_label": "Foreign sections (not cut in Tab 3)",
+        "speaker_col_start": "Start (s)",
+        "speaker_col_end": "End (s)",
+        "speaker_no_files": "No cleaned files available (Tab 2).",
+        "speaker_no_analysis": "No analysis for this file yet — click \"Analyze voices\" first.",
+        "speaker_error": "Voice analysis failed: {err}",
+        "speaker_single": "Only one voice found — nothing to select, Tab 3 works unchanged.",
+        "speaker_applied": "Applied: {summary}",
+        "speaker_next_hint": "Listen to the examples, tick the target voice(s), then click \"Apply selection\".",
+        "speaker_pick_none": "Please tick at least one group as the target voice.",
         "tab3_title": "3. Segmentation + Transcription",
         "tab3_desc": (
             "Runs Silero VAD segmentation and whisperX transcription in one "
@@ -482,6 +545,13 @@ STRINGS = {
         "setting_BREATH_DETECT_THRESHOLD_info": "Respiro threshold. Lower = more sensitive (finds quiet breaths, more false hits), higher = stricter. 1.0 = breath detection off. Also active in segmentation: detected breaths never count as speech there.",
         "setting_BREATH_MIN_S_label": "Breath: minimum length (s)",
         "setting_BREATH_MIN_S_info": "Shorter breath hits are ignored.",
+        "settings_group_speaker": "Speaker selection (Tab 2b)",
+        "setting_SPEAKER_WINDOW_S_label": "Speaker: window length (s)",
+        "setting_SPEAKER_WINDOW_S_info": "Length of the analysis windows. Shorter = finer at speaker changes but less reliable fingerprints.",
+        "setting_SPEAKER_HOP_S_label": "Speaker: hop (s)",
+        "setting_SPEAKER_HOP_S_info": "Spacing of the windows; sets the time accuracy of speaker changes (before snapping to the quietest spot).",
+        "setting_SPEAKER_CLUSTER_DIST_label": "Grouping: distance",
+        "setting_SPEAKER_CLUSTER_DIST_info": "Cosine distance above which two voices count as different. Smaller = more groups (too fine: tick several), larger = fewer (too coarse: two speakers in one group).",
         "setting_SILENCE_TRIM_TOP_DB_label": "Edge trim threshold (dB)",
         "setting_SILENCE_TRIM_TOP_DB_info": "How much quieter than the loudest point in the clip counts as 'silence' and gets trimmed off the edges.",
         "setting_SILENCE_TRIM_MAX_S_label": "Max. edge trim (s)",

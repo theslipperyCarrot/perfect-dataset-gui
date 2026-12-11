@@ -20,7 +20,7 @@ from pathlib import Path
 # Semantisch: <1.0.0 solange kein vollständiger Echtdurchlauf (alle 5 Tabs,
 # echtes Audio) bestätigt wurde. Wird in Snapshot-Namen mit eingebettet,
 # siehe modules/snapshot.py, und im GUI-Header angezeigt.
-PROJECT_VERSION = "0.26.3"
+PROJECT_VERSION = "0.27.0"
 
 # --- Verzeichnisstruktur ---
 BASE_DIR = Path(__file__).resolve().parent
@@ -259,3 +259,14 @@ BREATH_REDUCE_DB = 20.0
 BREATH_ROOMTONE = 0
 BREATH_DETECT_THRESHOLD = 0.5
 BREATH_MIN_S = 0.15
+
+# --- Sprecher-Auswahl (Tab 2b, seit 0.27.0) ---
+# SPEAKER_WINDOW_S / SPEAKER_HOP_S: Länge und Schritt der Analyse-Fenster
+# (kürzer = feiner bei Sprecherwechseln, aber unsicherer pro Fenster).
+# SPEAKER_CLUSTER_DIST: Kosinus-Abstand, ab dem zwei Fenster zu verschiedenen
+# Stimmen gehören (kleiner = mehr Gruppen, größer = weniger/gröber). Zu viele
+# Gruppen sind unproblematisch (mehrere als Zielstimme ankreuzen), zu wenige
+# würden zwei Sprecher vermischen.
+SPEAKER_WINDOW_S = 1.5
+SPEAKER_HOP_S = 0.5
+SPEAKER_CLUSTER_DIST = 0.5

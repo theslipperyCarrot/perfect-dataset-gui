@@ -48,6 +48,11 @@ whisperx>=3.3.1
 # gibt es native cuDNN-9-Unterstützung, das behebt es sauber ohne System-Pakete.
 ctranslate2>=4.5.0
 
+# --- Sprecher-Auswahl (Tab 2b) ---
+# Stimm-Fingerabdrücke (ECAPA-TDNN). Kommt normalerweise schon über
+# whisperx/pyannote mit; hier explizit, damit es sicher vorhanden ist.
+speechbrain>=1.0.0
+
 # --- Sonstiges ---
 pandas>=2.2.0
 tqdm>=4.66.0

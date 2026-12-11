@@ -34,6 +34,11 @@ welcome.
    cheap level-based pre-check skips longer stretches of pure silence
    (intro/outro/pauses ≥2s) before the actual separation, without shifting
    the timeline.
+   **2b. Choose speaker** (optional) — for recordings with several voices:
+   the cleaned audio is split into short windows, each gets a voice
+   fingerprint (ECAPA, speechbrain), similar voices are grouped. You listen
+   to examples, tick the target voice, and everything else is treated as
+   "foreign" and not cut into clips in Tab 3.
 3. **Segmentation + Transcription** — Silero VAD detects speech segments,
    whisperX transcribes with word timestamps; clips are built from word
    boundaries, and the actual cut points are placed using the audio signal
@@ -62,7 +67,8 @@ function, and automatic reset on exit.
 - **Internet on first start** — Demucs, whisperX, Silero VAD, DeepFilterNet,
   and NISQA model weights are downloaded on the first run (several GB) and
   cached locally afterward. The breath detector Respiro-en (35 MB) is
-  downloaded to `models/` on first use.
+  downloaded to `models/` on first use, the voice model for Tab 2b
+  (speechbrain ECAPA, ~80 MB) likewise.
 
 ## Installation
 
@@ -148,6 +154,8 @@ commercially, with attribution.
 
 Breath detection uses the Respiro-en model/network definition (MIT,
 © 2024 DongYANG, https://github.com/ydqmkkx/respiro-en).
+Voice grouping (Tab 2b) uses speechbrain (Apache-2.0) with the pretrained
+ECAPA-TDNN model `speechbrain/spkrec-ecapa-voxceleb`.
 
 ---
 
@@ -187,6 +195,11 @@ sind ausdrücklich willkommen.
    Trennung). Eine günstige Pegel-Vorprüfung überspringt längere Strecken
    reiner Stille (Intro/Outro/Pausen ≥2s) vor der eigentlichen Trennung,
    ohne die Zeitachse zu verschieben.
+   **2b. Sprecher wählen** (optional) — bei Aufnahmen mit mehreren Stimmen:
+   die bereinigte Aufnahme wird in kurze Fenster geteilt, jedes bekommt einen
+   Stimm-Fingerabdruck (ECAPA, speechbrain), ähnliche Stimmen werden
+   gruppiert. Du hörst Beispiele, hakst die Zielstimme an, alles andere gilt
+   als „fremd“ und wird in Tab 3 nicht in Clips geschnitten.
 3. **Segmentierung + Transkription** — Silero VAD erkennt Sprachabschnitte,
    whisperX transkribiert mit Wort-Timestamps; Clips werden aus Wortgrenzen
    gebaut, die tatsächlichen Schnittpunkte werden anhand des Audiosignals
@@ -216,7 +229,8 @@ automatischer Reset beim Beenden.
 - **Internet beim ersten Start** — Demucs-, whisperX-, Silero-VAD-,
   DeepFilterNet- und NISQA-Modellgewichte werden beim ersten Lauf
   heruntergeladen (mehrere GB) und danach lokal gecacht. Der Atemdetektor
-  Respiro-en (35 MB) wird beim ersten Gebrauch nach `models/` geladen.
+  Respiro-en (35 MB) wird beim ersten Gebrauch nach `models/` geladen, ebenso
+  das Stimm-Modell für Tab 2b (speechbrain ECAPA, ~80 MB).
 
 ## Installation
 
@@ -301,3 +315,5 @@ auch kommerziell, mit Namensnennung.
 
 Die Atemerkennung nutzt Modell/Netzdefinition von Respiro-en (MIT,
 © 2024 DongYANG, https://github.com/ydqmkkx/respiro-en).
+Die Stimm-Gruppierung (Tab 2b) nutzt speechbrain (Apache-2.0) mit dem vortrainierten
+ECAPA-TDNN-Modell `speechbrain/spkrec-ecapa-voxceleb`.
