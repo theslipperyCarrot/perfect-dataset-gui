@@ -95,6 +95,8 @@ def transcribe_and_score(clip_path: Path, expected_text: str, language: str = WH
         # was die reine Neu-Transkription nicht sieht. Befund -> Score halbiert.
         if ctc_check.check_enabled():
             ctc = ctc_check.analyze_clip(clip_path, expected_text, language)
+            if ctc:
+                print(f"[ctc] {clip_path.stem}: Messwerte: {ctc['diag']}", flush=True)
             if ctc and ctc["problems"]:
                 score = score * 0.5
                 print(f"[ctc] {clip_path.stem}: " + "; ".join(ctc["problems"]), flush=True)

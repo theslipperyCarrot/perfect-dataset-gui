@@ -20,7 +20,7 @@ from pathlib import Path
 # Semantisch: <1.0.0 solange kein vollständiger Echtdurchlauf (alle 5 Tabs,
 # echtes Audio) bestätigt wurde. Wird in Snapshot-Namen mit eingebettet,
 # siehe modules/snapshot.py, und im GUI-Header angezeigt.
-PROJECT_VERSION = "0.28.0"
+PROJECT_VERSION = "0.28.1"
 
 # --- Verzeichnisstruktur ---
 BASE_DIR = Path(__file__).resolve().parent
@@ -275,10 +275,13 @@ SPEAKER_CLUSTER_DIST = 0.5
 # Erzwungene Ausrichtung des Transkripts (wav2vec2-CTC, dasselbe Modell wie
 # whisperX-Alignment). Befund -> Round-Trip-Score halbiert (rot, wird
 # automatisch neu geschnitten). Erstwerte, nicht kalibriert.
-# CTC_CHECK_ENABLED: 1 = an. CTC_EDGE_SCORE_MIN: Ausrichtungs-Score des ersten/
-# letzten Worts, darunter = Verdacht auf abgeschnittenes Randwort.
-# CTC_EXTRA_SPEECH_MIN_S: so viel Sprache/Geräusch vor dem ersten bzw. nach dem
-# letzten Wort (nicht im Transkript) gilt als Extra-Material am Rand.
+# CTC_CHECK_ENABLED: 1 = an. CTC_EXTRA_SPEECH_REL_DB: Energie über (90.-Perzentil
+# des Clips - dieser Wert) zählt als Sprache/Geräusch (größer = empfindlicher,
+# findet auch leise Reste). CTC_EXTRA_SPEECH_MIN_S: so viel davon vor dem ersten
+# bzw. nach dem letzten Wort (nicht im Transkript) gilt als Befund.
+# CTC_EDGE_SCORE_MIN: Score des ersten/letzten Worts, darunter Befund; 0 = aus
+# (Standard seit 0.28.1: bei einwandfreien Clips oft niedrig -> Fehlalarme).
 CTC_CHECK_ENABLED = 1
-CTC_EDGE_SCORE_MIN = 0.35
+CTC_EXTRA_SPEECH_REL_DB = 30.0
 CTC_EXTRA_SPEECH_MIN_S = 0.15
+CTC_EDGE_SCORE_MIN = 0.0

@@ -68,6 +68,7 @@ SETTINGS_SPEC = {
     # --- Qualitäts-Schwellwerte (Tab 4) ---
     "NISQA_MOS_RED_THRESHOLD": (config.NISQA_MOS_RED_THRESHOLD, 1.0, 5.0, 0.1, "quality", 1),
     "CTC_CHECK_ENABLED": (config.CTC_CHECK_ENABLED, 0, 1, 1, "quality", 0),
+    "CTC_EXTRA_SPEECH_REL_DB": (config.CTC_EXTRA_SPEECH_REL_DB, 15.0, 55.0, 1.0, "quality", 0),
     "CTC_EDGE_SCORE_MIN": (config.CTC_EDGE_SCORE_MIN, 0.0, 1.0, 0.05, "quality", 2),
     "CTC_EXTRA_SPEECH_MIN_S": (config.CTC_EXTRA_SPEECH_MIN_S, 0.05, 1.0, 0.05, "quality", 2),
     "ASR_CONFIDENCE_RED_THRESHOLD": (config.ASR_CONFIDENCE_RED_THRESHOLD, 0.0, 1.0, 0.05, "quality", 2),

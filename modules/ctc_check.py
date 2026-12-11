@@ -17,9 +17,9 @@ Rand-Wort-Mismatch) -> der Clip wird rot markiert und von "Mangelhafte Clips
 automatisch neu schneiden" aufgegriffen. modules/reclip.py nutzt zusätzlich die
 Wortzeiten (Extra-Sprache am Rand wird abgetrimmt).
 
-Alle Schwellen (CTC_EDGE_SCORE_MIN, CTC_EXTRA_SPEECH_MIN_S) sind Erstwerte aus
-Erfahrungswerten, NICHT an echten Daten kalibriert -> im Einstellungen-Tab
-anpassbar.
+Schwellen (CTC_EXTRA_SPEECH_REL_DB, CTC_EXTRA_SPEECH_MIN_S, CTC_EDGE_SCORE_MIN)
+sind Erstwerte, NICHT an echten Daten kalibriert -> im Einstellungen-Tab
+anpassbar; pro Clip steht eine Messzeile im Log (`[ctc] ... Messwerte`).
 """
 import sys
 from pathlib import Path
@@ -33,11 +33,6 @@ from modules import settings, pause_detect
 from modules.torchaudio_compat import ensure_patched as ensure_torchaudio_compat
 
 SR = 16000
-# Wort "berührt" den Clip-Rand, wenn sein Anfang/Ende näher als so viel (s) am Rand liegt
-EDGE_TOUCH_S = 0.02
-# Score, unter dem ein Randwort, das den Clip-Rand berührt, als verdächtig gilt
-EDGE_TOUCH_SCORE = 0.6
-
 _align = None  # (model, metadata, language, device)
 
 
@@ -78,36 +73,55 @@ def align_words(audio16: np.ndarray, text: str, language: str = WHISPERX_LANGUAG
     return words
 
 
-def evaluate(words, dur: float, env_db: np.ndarray, hop_t: float, thr_db: float,
+def evaluate(words, dur: float, env_db: np.ndarray, hop_t: float, rel_db: float,
              edge_score_min: float, extra_speech_min_s: float) -> dict:
-    """Reine Auswertung (ohne Modell, testbar). Gibt ein Dict mit Messwerten und
-    `problems` (Liste kurzer Texte) zurück; leere Liste = unauffällig."""
+    """Reine Auswertung (ohne Modell, testbar). `rel_db`: Energie über
+    (90.-Perzentil des Clips - rel_db) gilt als Sprache/Geräusch. Gibt ein Dict
+    mit Messwerten, `diag` (Kurzzeile fürs Log) und `problems` (Liste kurzer
+    Texte) zurück; leere Liste = unauffällig.
+
+    0.28.1: Die Score-Regeln für Randwörter sind standardmäßig AUS
+    (edge_score_min = 0): im Praxistest 0.28.0 waren die Scores des ersten/
+    letzten Worts bei einwandfreien Clips niedrig (0.14-0.57) -> Fehlalarme.
+    Die "Wort berührt den Rand"-Regel entfiel. Die Messwerte stehen weiter im
+    Log (`diag`) zur Kalibrierung."""
     out = {"n_words": len(words), "problems": [], "lead_speech_s": 0.0, "tail_speech_s": 0.0,
-           "first_start": None, "last_end": None, "first_score": None, "last_score": None}
+           "first_start": None, "last_end": None, "first_score": None, "last_score": None,
+           "lead_max_rel_db": None, "tail_max_rel_db": None, "diag": "keine Wörter ausrichtbar"}
     if not words:
         return out  # nichts ausrichtbar (z.B. nur Zahlen) -> kein Urteil
     first, last = words[0], words[-1]
     out.update(first_start=first["start"], last_end=last["end"],
                first_score=first["score"], last_score=last["score"])
+    p90 = float(np.percentile(env_db, 90))
+    thr_db = p90 - rel_db
     speech = env_db >= thr_db
 
-    def speech_s(t0, t1):
+    def region(t0, t1):
         i0, i1 = max(0, int(t0 / hop_t)), min(len(speech), int(t1 / hop_t))
-        return float(speech[i0:i1].sum()) * hop_t if i1 > i0 else 0.0
+        if i1 <= i0:
+            return 0.0, None
+        return float(speech[i0:i1].sum()) * hop_t, float(env_db[i0:i1].max() - p90)
 
     # Energie VOR dem ersten / NACH dem letzten ausgerichteten Wort (mit 40 ms Toleranz)
-    out["lead_speech_s"] = speech_s(0.0, first["start"] - 0.04)
-    out["tail_speech_s"] = speech_s(last["end"] + 0.04, dur)
+    out["lead_speech_s"], out["lead_max_rel_db"] = region(0.0, first["start"] - 0.04)
+    out["tail_speech_s"], out["tail_max_rel_db"] = region(last["end"] + 0.04, dur)
+    fmt = lambda v: "-" if v is None else f"{v:.0f}"
+    out["diag"] = (f"Wörter {first['start']:.2f}-{last['end']:.2f} s von {dur:.2f} s, Score erstes/letztes "
+                   f"{first['score']:.2f}/{last['score']:.2f}, vor 1. Wort {out['lead_speech_s']:.2f} s über Schwelle "
+                   f"(max {fmt(out['lead_max_rel_db'])} dB rel.), nach letztem {out['tail_speech_s']:.2f} s "
+                   f"(max {fmt(out['tail_max_rel_db'])} dB rel.)")
     if out["lead_speech_s"] >= extra_speech_min_s:
         out["problems"].append(
             f"{out['lead_speech_s']:.2f} s Sprache/Geräusch VOR dem ersten Wort „{first['text']}“ (Wortbeginn {first['start']:.2f} s)")
     if out["tail_speech_s"] >= extra_speech_min_s:
         out["problems"].append(
             f"{out['tail_speech_s']:.2f} s Sprache/Geräusch NACH dem letzten Wort „{last['text']}“ (Wortende {last['end']:.2f} s)")
-    if first["score"] < edge_score_min or (first["start"] <= EDGE_TOUCH_S and first["score"] < EDGE_TOUCH_SCORE):
-        out["problems"].append(f"erstes Wort „{first['text']}“ schlecht ausgerichtet (Score {first['score']:.2f}) — Anfang abgeschnitten?")
-    if last["score"] < edge_score_min or (last["end"] >= dur - EDGE_TOUCH_S and last["score"] < EDGE_TOUCH_SCORE):
-        out["problems"].append(f"letztes Wort „{last['text']}“ schlecht ausgerichtet (Score {last['score']:.2f}) — Ende abgeschnitten?")
+    if edge_score_min > 0:
+        if first["score"] < edge_score_min:
+            out["problems"].append(f"erstes Wort „{first['text']}“ schlecht ausgerichtet (Score {first['score']:.2f})")
+        if last["score"] < edge_score_min:
+            out["problems"].append(f"letztes Wort „{last['text']}“ schlecht ausgerichtet (Score {last['score']:.2f})")
     return out
 
 
@@ -122,8 +136,7 @@ def analyze_clip(clip_path: Path, text: str, language: str = WHISPERX_LANGUAGE, 
         dur = len(audio) / SR
         words = align_words(audio, text, language, device)
         env_db, hop_t = pause_detect.envelope_db(audio, SR)
-        thr = pause_detect.speech_threshold_db(env_db)
-        res = evaluate(words, dur, env_db, hop_t, thr,
+        res = evaluate(words, dur, env_db, hop_t, float(settings.get("CTC_EXTRA_SPEECH_REL_DB")),
                        float(settings.get("CTC_EDGE_SCORE_MIN")), float(settings.get("CTC_EXTRA_SPEECH_MIN_S")))
         res["dur"] = dur
         res["words"] = words
