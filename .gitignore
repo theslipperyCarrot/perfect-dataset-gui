@@ -6,6 +6,7 @@ separator_server/.venv/
 
 # Laufzeit-/Nutzdaten (nicht versionieren)
 data/
+output/
 snapshots/
 settings.json
 logs/

@@ -32,7 +32,7 @@ from modules.segment_and_transcribe import load_manifest, save_manifest, apply_e
 from modules.quality_score import score_all as nisqa_score_all
 from modules import settings
 from modules import speaker_select
-from export.export_dataset import export_all, XTTS_DIR, RVC_DIR
+from export.export_package import export_package
 from config import (
     WORKING_SAMPLE_RATE, EXPORT_SAMPLE_RATES, EXPORT_DIR, DATA_DIR, SEGMENTS_DIR, PROJECT_VERSION,
     SUPPORTED_TRANSCRIPTION_LANGUAGES, WHISPERX_LANGUAGE, PROCESSED_DIR,
@@ -154,40 +154,30 @@ def handle_dataset_summary_refresh(lang):
 
 
 def handle_export_run(speaker_name=""):
-    summary = export_all()
-
-    if summary.xtts_count == 0 and summary.rvc_count == 0:
-        lines = [
+    """Export in einen neuen, dauerhaften Ordner output/<Sprecher>_<Datum>_<Zeit>/ (0.29.0)."""
+    res = export_package(speaker_name)
+    if res["folder"] is None:
+        return "\n".join([
             "⚠ Nichts exportiert — keine Clips vorhanden.",
             "Dafür müssen erst Tab 3 (Segmentierung + Transkription) und optional Tab 4 (Review) "
             "durchlaufen sein; Export liest ausschließlich aus den dort erzeugten Clips, nicht "
             "direkt aus Tab 2.",
-        ]
-        return "\n".join(lines), None
-
+        ])
+    folder = res["folder"]
     lines = [
-        f"✓ XTTS (LJSpeech, {EXPORT_SAMPLE_RATES['xtts']} Hz): {summary.xtts_count} → {XTTS_DIR}",
-        f"✓ RVC ({EXPORT_SAMPLE_RATES['rvc']} Hz): {summary.rvc_count} → {RVC_DIR}",
+        f"✓ Ordner: {folder}",
+        f"✓ ungeschnitten/ (nur Zielstimme): {res['uncut']} Datei(en)",
+        f"✓ RVC/ ({EXPORT_SAMPLE_RATES['rvc']} Hz): {res['rvc']} Clips",
+        f"✓ XTTS/ (LJSpeech, {EXPORT_SAMPLE_RATES['xtts']} Hz): {res['xtts']} Clips + metadata.csv",
+        "Der Ordner wird von der Anwendung nie automatisch gelöscht.",
     ]
-    if summary.skipped_no_text:
-        lines.append(f"⚠ {summary.skipped_no_text} clips ohne Text: nur RVC, nicht XTTS.")
-    if summary.errors:
-        lines.append(f"✗ {len(summary.errors)} Fehler:")
-        lines.extend(f"   - {err}" for err in summary.errors)
-
-    zip_path = None
-    if summary.xtts_count or summary.rvc_count:
-        import shutil
-        import tempfile
-        from datetime import datetime
-        timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        speaker_part = _sanitize_filename_part(speaker_name)
-        base_name = f"{speaker_part}_{timestamp}" if speaker_part else f"perfect_dataset_gui_export_{timestamp}"
-        zip_base = str(Path(tempfile.gettempdir()) / base_name)
-        shutil.make_archive(zip_base, "zip", root_dir=str(EXPORT_DIR), base_dir=".")
-        zip_path = zip_base + ".zip"
-
-    return "\n".join(lines), zip_path
+    if res["skipped_no_text"]:
+        lines.append(f"⚠ {res['skipped_no_text']} Clips ohne Text: nur RVC, nicht XTTS.")
+    lines += [f"  · {n}" for n in res["notes"] if "nicht bestätigt" in n or "fehlt" in n]
+    if res["errors"]:
+        lines.append(f"✗ {len(res['errors'])} Fehler:")
+        lines.extend(f"   - {err}" for err in res["errors"])
+    return "\n".join(lines)
 
 
 def _processed_table_rows():
@@ -438,7 +428,31 @@ def _score_badge(value, threshold, higher_is_better=True):
 REVIEW_PLAY_COL = 3  # Spaltenindex von "▶" in der Review-Tabelle (0-basiert)
 
 
+_REVIEW_FILTER = "all"   # all | bad | suspicious (seit 0.29.0), nur die Anzeige betreffend
+
+
+def _entry_is_bad(e) -> bool:
+    """Rot = NISQA oder Round-Trip unter der jeweiligen Warnschwelle."""
+    nt = settings.get("NISQA_MOS_RED_THRESHOLD")
+    at = settings.get("ASR_CONFIDENCE_RED_THRESHOLD")
+    return ((e.nisqa_mos is not None and e.nisqa_mos < nt)
+            or (e.asr_confidence is not None and e.asr_confidence < at))
+
+
+def _entry_is_visible(e, mode=None) -> bool:
+    mode = mode or _REVIEW_FILTER
+    if mode == "bad":
+        return _entry_is_bad(e)
+    if mode == "suspicious":  # rot ODER noch gar nicht bewertet
+        return _entry_is_bad(e) or (e.nisqa_mos is None and e.asr_confidence is None)
+    return True
+
+
 def _review_table_rows(entries):
+    """Zeilen der Review-Tabelle. Die Spalte 'Nr.' ist IMMER die Position in der
+    vollständigen Clip-Liste (auch bei aktivem Filter, 0.29.0) — alle Handler
+    ordnen Tabellenzeilen über diese Nummer den Clips zu, nicht über die
+    Zeilenposition."""
     nisqa_threshold = settings.get("NISQA_MOS_RED_THRESHOLD")
     asr_threshold = settings.get("ASR_CONFIDENCE_RED_THRESHOLD")
     return [
@@ -446,11 +460,35 @@ def _review_table_rows(entries):
          _score_badge(e.nisqa_mos, nisqa_threshold),
          _score_badge(e.asr_confidence, asr_threshold),
          False]
-        for i, e in enumerate(entries)
+        for i, e in enumerate(entries) if _entry_is_visible(e)
     ]
 
 
-def handle_review_select(evt: gr.SelectData, entries):
+def _row_entry_index(row, entries):
+    """Index im entries-Array für eine Tabellenzeile (über die Nr.-Spalte) oder None."""
+    try:
+        idx = int(float(row[0])) - 1
+    except (TypeError, ValueError, IndexError):
+        return None
+    return idx if 0 <= idx < len(entries) else None
+
+
+def handle_review_filter(choice, entries):
+    global _REVIEW_FILTER
+    _REVIEW_FILTER = choice if choice in ("all", "bad", "suspicious") else "all"
+    rows = _review_table_rows(entries)
+    return rows, t(DEFAULT_LANG, "review_filter_status", shown=len(rows), total=len(entries))
+
+
+def _review_filter_choices(lang):
+    return [
+        (t(lang, "review_filter_all"), "all"),
+        (t(lang, "review_filter_bad"), "bad"),
+        (t(lang, "review_filter_suspicious"), "suspicious"),
+    ]
+
+
+def handle_review_select(evt: gr.SelectData, entries, table_data):
     """Schritt 1 des Clip-Ladens (muss DIREKT am select()-Ereignis hängen —
     nur an eine direkt gebundene Funktion reicht Gradio die Klickposition
     SelectData weiter). Bei Klick auf die ▶-Spalte: Player leeren (setzt
@@ -467,9 +505,12 @@ def handle_review_select(evt: gr.SelectData, entries):
     Aufteilung vermeidet das: die Funktion MIT Klickdaten bleibt direkt
     gebunden, nur die Funktion OHNE Klickdaten hängt hinten dran."""
     row, col = evt.index
-    if col != REVIEW_PLAY_COL or row < 0 or row >= len(entries):
+    if col != REVIEW_PLAY_COL or row < 0 or row >= len(table_data):
         return gr.update(), None
-    clip_filename = entries[row].clip_filename
+    idx = _row_entry_index(table_data[row], entries)  # über die Nr.-Spalte (Filter!)
+    if idx is None:
+        return gr.update(), None
+    clip_filename = entries[idx].clip_filename
     if not (SEGMENTS_DIR / clip_filename).exists():
         return gr.update(), None
     return None, clip_filename  # Player leeren + Clip vormerken
@@ -507,10 +548,13 @@ def handle_apply_asr_suggestion(clip_filename, entries, table_data):
     Bearbeitung) — gespeichert wird erst mit 'Änderungen speichern', und
     andere, noch ungespeicherte Änderungen in der Tabelle bleiben erhalten."""
     idx = next((i for i, e in enumerate(entries) if e.clip_filename == clip_filename), None) if clip_filename else None
-    if idx is None or idx >= len(table_data) or not (entries[idx].asr_text or "").strip():
+    if idx is None or not (entries[idx].asr_text or "").strip():
         return t(DEFAULT_LANG, "asr_apply_none"), table_data
     rows = [list(r) for r in table_data]
-    rows[idx][2] = entries[idx].asr_text.strip()
+    pos = next((k for k, r in enumerate(rows) if _row_entry_index(r, entries) == idx), None)
+    if pos is None:  # Clip durch den Filter gerade ausgeblendet
+        return t(DEFAULT_LANG, "asr_apply_none"), table_data
+    rows[pos][2] = entries[idx].asr_text.strip()
     return t(DEFAULT_LANG, "asr_apply_done", nr=idx + 1), rows
 
 
@@ -697,7 +741,11 @@ def handle_review_save(table_data, entries):
     # angezeigten Tabelle stehen.
     current_by_id = {e.id: e for e in load_manifest()}
     deleted = 0
-    for row, e in zip(table_data, entries):
+    for row in table_data:
+        ei = _row_entry_index(row, entries)  # über die Nr.-Spalte (Filter!)
+        if ei is None:
+            continue
+        e = entries[ei]
         if e.id not in current_by_id:
             continue  # zwischenzeitlich anderweitig entfernt -> nichts zu tun
         delete_flag = bool(row[6])
@@ -720,7 +768,7 @@ def handle_reset(confirm):
     if not confirm:
         no_change = (
             "-", _raw_file_table(), _processed_table_rows(), gr.update(), gr.update(),
-            gr.update(), gr.update(), gr.update(), gr.update(),
+            gr.update(), gr.update(), gr.update(),
         )
         return no_change
     summary = reset_all()
@@ -729,7 +777,7 @@ def handle_reset(confirm):
         "",           # Tab 3: Log leeren
         [], [],       # Tab 4: review_entries + review_table leeren
         "",           # Tab 4: review_status leeren
-        "", None,     # Tab 5: Export-Log + Download leeren
+        "",           # Tab 5: Export-Log leeren
     )
 
 
@@ -964,6 +1012,11 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                 reclip_btn = gr.Button(t(DEFAULT_LANG, "reclip_btn"), size="sm")
                 reg(reclip_btn, "value", "reclip_btn")
 
+            review_filter = gr.Dropdown(
+                label=t(DEFAULT_LANG, "review_filter_label"),
+                choices=_review_filter_choices(DEFAULT_LANG), value=lambda: _REVIEW_FILTER,
+            )
+            reg(review_filter, "review_filter", None)
             review_status = gr.Markdown("")
             selected_clip_filename = gr.State(None)
             pending_clip_filename = gr.State(None)  # Zwischenspeicher zwischen select()- und .then()-Schritt
@@ -995,6 +1048,10 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
             reg(review_table, "headers6", None)
 
             review_refresh_btn.click(fn=handle_review_refresh, inputs=[], outputs=[review_entries, review_table])
+            review_filter.change(
+                fn=handle_review_filter, inputs=[review_filter, review_entries],
+                outputs=[review_table, review_status],
+            )
             nisqa_score_btn.click(
                 fn=handle_nisqa_score_all, inputs=[], outputs=[review_entries, review_table, review_status],
             )
@@ -1019,7 +1076,7 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                 # Schritt 1 — DIREKT am select()-Ereignis (nur dort bekommt die
                 # Funktion die Klickposition SelectData): Player leeren und
                 # gewünschten Clip vormerken. Siehe handle_review_select.
-                fn=handle_review_select, inputs=[review_entries],
+                fn=handle_review_select, inputs=[review_entries, review_table],
                 outputs=[review_audio_player, pending_clip_filename],
             ).then(
                 # Schritt 2 — per .then() nachgeschaltet, braucht KEINE
@@ -1081,10 +1138,8 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
             reg(export_btn, "value", "export_btn")
             export_log = gr.Textbox(label=t(DEFAULT_LANG, "log_label"), lines=8, interactive=False)
             reg(export_log, "label", "log_label")
-            export_download = gr.File(label=t(DEFAULT_LANG, "export_download_label"))
-            reg(export_download, "label", "export_download_label")
             export_btn.click(
-                fn=handle_export_run, inputs=[speaker_name_input], outputs=[export_log, export_download],
+                fn=handle_export_run, inputs=[speaker_name_input], outputs=[export_log],
             )
 
             gr.Markdown("---")
@@ -1286,7 +1341,7 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
             reset_log, raw_table, processed_table,
             segment_log,
             review_entries, review_table, review_status,
-            export_log, export_download,
+            export_log,
         ],
     ).then(fn=None, inputs=[reset_confirm], outputs=None, js=_RELOAD_IF_JS)
     snapshot_create_btn.click(
@@ -1333,6 +1388,8 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                 ]))
             elif kind == "steps_choices":
                 updates.append(gr.update(choices=_steps_choices(lang)))
+            elif kind == "review_filter":
+                updates.append(gr.update(label=t(lang, "review_filter_label"), choices=_review_filter_choices(lang)))
             elif kind == "engine_choices":
                 updates.append(gr.update(choices=[
                     (t(lang, "engine_opt_demucs"), "demucs"),

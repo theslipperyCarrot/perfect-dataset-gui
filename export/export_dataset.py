@@ -99,8 +99,11 @@ def _clear_wavs(directory: Path):
             f.unlink()
 
 
-def export_xtts(entries: list[ClipEntry]) -> tuple[int, int, list[str]]:
-    """Gibt (exportiert, ohne_text_übersprungen, fehler) zurück."""
+def export_xtts(entries: list[ClipEntry], xtts_dir: Path = None) -> tuple[int, int, list[str]]:
+    """Gibt (exportiert, ohne_text_übersprungen, fehler) zurück. xtts_dir (seit
+    0.29.0): Zielordner; Standard = data/current/export/xtts."""
+    xtts_dir = Path(xtts_dir) if xtts_dir else XTTS_DIR
+    XTTS_WAVS_DIR = xtts_dir / "wavs"
     XTTS_WAVS_DIR.mkdir(parents=True, exist_ok=True)
     _clear_wavs(XTTS_WAVS_DIR)
     names = _export_names(entries)
@@ -121,7 +124,7 @@ def export_xtts(entries: list[ClipEntry]) -> tuple[int, int, list[str]]:
         except Exception as ex:
             errors.append(f"{names[e.id]}: {ex}")
 
-    metadata_path = XTTS_DIR / LJSPEECH_METADATA_FILENAME
+    metadata_path = xtts_dir / LJSPEECH_METADATA_FILENAME
     with open(metadata_path, "w", encoding="utf-8", newline="") as fh:
         writer = csv.writer(fh, delimiter="|", lineterminator="\n")
         writer.writerows(rows)
@@ -129,7 +132,9 @@ def export_xtts(entries: list[ClipEntry]) -> tuple[int, int, list[str]]:
     return len(rows), skipped, errors
 
 
-def export_rvc(entries: list[ClipEntry]) -> tuple[int, list[str]]:
+def export_rvc(entries: list[ClipEntry], rvc_wavs_dir: Path = None) -> tuple[int, list[str]]:
+    """rvc_wavs_dir (seit 0.29.0): Ordner, in den die WAVs direkt geschrieben werden."""
+    RVC_WAVS_DIR = Path(rvc_wavs_dir) if rvc_wavs_dir else globals()["RVC_WAVS_DIR"]
     RVC_WAVS_DIR.mkdir(parents=True, exist_ok=True)
     _clear_wavs(RVC_WAVS_DIR)
     names = _export_names(entries)

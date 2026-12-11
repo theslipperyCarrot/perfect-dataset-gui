@@ -47,9 +47,12 @@ welcome.
    adjoining words), with a short cosine fade at the edges.
 4. **Review** — (the round-trip check also flags extra audio at clip edges that is not in the transcript, e.g. a loud "ARD" followed by a long pause; "Re-cut poor clips" trims/re-cuts them) All clips in one editable table: correct the transcript
    directly, optional NISQA quality score + whisperX confidence (both
-   highlighted red for poor values), delete individual clips.
-5. **Export** — In parallel as an LJSpeech structure (XTTS) and a plain WAV
-   collection (RVC), uniformly loudness-normalized (LUFS).
+   highlighted red for poor values), delete individual clips. A display filter hides good clips (all / poor only / suspicious only), so that only the clips that need attention remain in a long list.
+5. **Export** — Creates a permanent folder `output/<speaker>_<date>_<time>/`
+   (never deleted by the application) containing `ungeschnitten/` (cleaned,
+   uncut version with the target speaker only, one WAV per source file),
+   `RVC/` (WAV clips) and `XTTS/` (LJSpeech: `wavs/` + `metadata.csv`);
+   clips are uniformly loudness-normalized (LUFS).
 
 Also included: a snapshot/restore system for the data state, a reset
 function, and automatic reset on exit.
@@ -209,9 +212,12 @@ sind ausdrücklich willkommen.
    Cosinus-Fade an den Rändern.
 4. **Review** — (der Round-Trip-Check markiert zusätzlich Extra-Audio an den Clip-Rändern, das nicht im Transkript steht, z.B. ein lautes „ARD“ mit langer Pause dahinter; „Mangelhafte Clips neu schneiden“ trimmt/schneidet sie neu) alle Clips in einer bearbeitbaren Tabelle: Transkript direkt
    korrigieren, optional NISQA-Qualitätsbewertung + whisperX-Konfidenz
-   (beide rot markiert bei schlechten Werten), einzelne Clips löschen.
-5. **Export** — parallel als LJSpeech-Struktur (XTTS) und reine WAV-Sammlung
-   (RVC), einheitlich lautstärke-normalisiert (LUFS).
+   (beide rot markiert bei schlechten Werten), einzelne Clips löschen. Ein Anzeige-Filter blendet gute Clips aus (alle / nur mangelhafte / nur auffällige), damit in langen Listen nur übrig bleibt, was Aufmerksamkeit braucht.
+5. **Export** — legt einen dauerhaften Ordner `output/<Sprecher>_<Datum>_<Zeit>/`
+   an (wird von der Anwendung nie gelöscht) mit `ungeschnitten/` (bereinigte,
+   ungeschnittene Version nur mit der Zielstimme, eine WAV pro Quelldatei),
+   `RVC/` (WAV-Clips) und `XTTS/` (LJSpeech: `wavs/` + `metadata.csv`);
+   Clips einheitlich lautstärke-normalisiert (LUFS).
 
 Dazu: Snapshot-/Restore-System für den Datenstand, Reset-Funktion,
 automatischer Reset beim Beenden.

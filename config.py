@@ -20,7 +20,7 @@ from pathlib import Path
 # Semantisch: <1.0.0 solange kein vollständiger Echtdurchlauf (alle 5 Tabs,
 # echtes Audio) bestätigt wurde. Wird in Snapshot-Namen mit eingebettet,
 # siehe modules/snapshot.py, und im GUI-Header angezeigt.
-PROJECT_VERSION = "0.28.3"
+PROJECT_VERSION = "0.29.0"
 
 # --- Verzeichnisstruktur ---
 BASE_DIR = Path(__file__).resolve().parent
@@ -39,7 +39,11 @@ CURRENT_RUN_DIR = DATA_DIR / "current"
 RAW_DIR = CURRENT_RUN_DIR / "raw"                # Original-Audio, so wie importiert
 PROCESSED_DIR = CURRENT_RUN_DIR / "processed"    # nach Demucs (Musik/Noise entfernt)
 SEGMENTS_DIR = CURRENT_RUN_DIR / "segments"      # einzelne Clips nach VAD-Segmentierung
-EXPORT_DIR = CURRENT_RUN_DIR / "export"          # fertige Datasets (XTTS/RVC)
+EXPORT_DIR = CURRENT_RUN_DIR / "export"          # (alt, bis 0.28.x) Zwischenablage des Exports
+# Seit 0.29.0: fertige Exporte liegen DAUERHAFT in OUTPUT_DIR/<Sprecher>_<Datum>_<Zeit>/
+# (bewusst außerhalb von data/, damit Reset/Läufe/Aufräumen sie nie berühren;
+# in .gitignore). Die Anwendung löscht dort nie etwas. Pfad hier änderbar.
+OUTPUT_DIR = BASE_DIR / "output"
 
 # --- Audio-Standards ---
 # Interner Arbeitsstandard, bis feststeht, welche der beiden Ziel-WebUIs

@@ -167,11 +167,19 @@ STRINGS = {
         "review_col_nisqa": "NISQA",
         "review_col_whisper": "Round-Trip",
         "review_col_delete": "Löschen",
+        "review_filter_label": "Anzeige-Filter",
+        "review_filter_all": "Alle Clips",
+        "review_filter_bad": "Nur mangelhafte (rot)",
+        "review_filter_suspicious": "Nur auffällige (rot oder noch nicht bewertet)",
+        "review_filter_status": "Angezeigt: {shown} von {total} Clips.",
         "tab5_title": "5. Export",
         "tab5_desc": (
-            "Exportiert alle **freigegebenen** Clips parallel in beide Zielformate:\n"
-            "- **XTTS**: LJSpeech-Struktur (`wavs/` + `metadata.csv`, {xtts} Hz)\n"
-            "- **RVC**: reine WAV-Sammlung ({rvc} Hz), kein Text nötig\n\n"
+            "Legt einen **dauerhaften Ordner** `output/<Sprecher>_<Datum>_<Zeit>/` an "
+            "(wird nie automatisch gelöscht) mit:\n"
+            "- **ungeschnitten/**: bereinigte, ungeschnittene Version nur mit der Zielstimme "
+            "(eine WAV pro Quelldatei, fremde Sprecher entfernt — setzt die bestätigte Sprecher-Auswahl aus Tab 2b voraus)\n"
+            "- **RVC/**: die Clips als WAV ({rvc} Hz), kein Text nötig\n"
+            "- **XTTS/**: LJSpeech-Struktur (`wavs/` + `metadata.csv`, {xtts} Hz)\n\n"
             "Alle Clips werden dabei einheitlich auf **{lufs} LUFS** normalisiert "
             "(mit Peak-Limiting gegen Clipping), damit das Training nicht versehentlich "
             "Lautstärke-Schwankungen mitlernt.\n\n"
@@ -179,7 +187,6 @@ STRINGS = {
             "werden nur für RVC exportiert, nicht für XTTS."
         ),
         "export_btn": "Export erstellen",
-        "export_download_label": "Export als ZIP herunterladen",
 
         "dataset_summary_title": "📊 Dataset-Überblick",
         "dataset_summary_refresh_btn": "🔄 Überblick aktualisieren",
@@ -193,7 +200,7 @@ STRINGS = {
         "dataset_summary_chart_y": "Anzahl",
         "dataset_summary_chart_label": "Verteilung der Clip-Längen",
         "speaker_name_label": "Sprecher-Name (optional)",
-        "speaker_name_placeholder": "z.B. max-mustermann — wird für den Export-Dateinamen verwendet",
+        "speaker_name_placeholder": "z.B. max-mustermann — wird im Namen des Export-Ordners verwendet",
 
         "tab_settings_title": "⚙️ Einstellungen",
         "settings_desc": (
@@ -463,11 +470,19 @@ STRINGS = {
         "review_col_nisqa": "NISQA",
         "review_col_whisper": "Round-Trip",
         "review_col_delete": "Delete",
+        "review_filter_label": "Display filter",
+        "review_filter_all": "All clips",
+        "review_filter_bad": "Poor only (red)",
+        "review_filter_suspicious": "Suspicious only (red or not yet scored)",
+        "review_filter_status": "Showing {shown} of {total} clips.",
         "tab5_title": "5. Export",
         "tab5_desc": (
-            "Exports all **approved** clips in parallel into both target formats:\n"
-            "- **XTTS**: LJSpeech structure (`wavs/` + `metadata.csv`, {xtts} Hz)\n"
-            "- **RVC**: plain WAV collection ({rvc} Hz), no text needed\n\n"
+            "Creates a **permanent folder** `output/<speaker>_<date>_<time>/` "
+            "(never deleted automatically) containing:\n"
+            "- **ungeschnitten/** (uncut): cleaned, uncut version with the target speaker only "
+            "(one WAV per source file, other speakers removed — needs the confirmed speaker selection from Tab 2b)\n"
+            "- **RVC/**: the clips as WAV ({rvc} Hz), no text needed\n"
+            "- **XTTS/**: LJSpeech structure (`wavs/` + `metadata.csv`, {xtts} Hz)\n\n"
             "All clips get uniformly normalized to **{lufs} LUFS** "
             "(with peak limiting against clipping), so training doesn't "
             "accidentally pick up on loudness variation.\n\n"
@@ -475,7 +490,6 @@ STRINGS = {
             "only get exported for RVC, not for XTTS."
         ),
         "export_btn": "Create export",
-        "export_download_label": "Download export as ZIP",
 
         "dataset_summary_title": "📊 Dataset overview",
         "dataset_summary_refresh_btn": "🔄 Refresh overview",
@@ -489,7 +503,7 @@ STRINGS = {
         "dataset_summary_chart_y": "Count",
         "dataset_summary_chart_label": "Clip length distribution",
         "speaker_name_label": "Speaker name (optional)",
-        "speaker_name_placeholder": "e.g. jane-doe — used for the export filename",
+        "speaker_name_placeholder": "e.g. jane-doe — used in the export folder name",
 
         "tab_settings_title": "⚙️ Settings",
         "settings_desc": (
