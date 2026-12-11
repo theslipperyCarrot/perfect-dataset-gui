@@ -132,6 +132,7 @@ def process_file(
             target_sr=target_sr, denoise=denoise, music_mode=music_mode, pre_info=pre_info, breath=breath,
         )
     except Exception as e:
+        print(f"[tab2] {raw_path.name}: FEHLER — {truncate_output(str(e))}", flush=True)
         return DemucsResult(str(raw_path), "", False, truncate_output(str(e)))
 
 

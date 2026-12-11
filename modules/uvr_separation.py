@@ -57,12 +57,23 @@ def _separate_all(raw_path: Path, timeout: float = 600.0) -> tuple:
     sf.write(buf, active_only, orig_sr, format="WAV", subtype="PCM_16")
     buf.seek(0)
 
-    resp = requests.post(
-        SEPARATOR_SERVER_URL,
-        files={"file": ("input.wav", buf, "audio/wav")},
-        data={"model": SEPARATOR_MODEL},
-        timeout=timeout,
-    )
+    from modules.denoise import free_gpu_servers
+    resp = None
+    for attempt in (1, 2):
+        buf.seek(0)
+        resp = requests.post(
+            SEPARATOR_SERVER_URL,
+            files={"file": ("input.wav", buf, "audio/wav")},
+            data={"model": SEPARATOR_MODEL},
+            timeout=timeout,
+        )
+        if resp.status_code < 500 or attempt == 2:
+            break
+        # 0.28.3: Server-Fehler (meist GPU-Speicher voll) -> Speicher der
+        # Hilfsserver freigeben und einmal wiederholen.
+        print(f"[tab2] {raw_path.name}: Separator-Server meldet {resp.status_code} "
+              f"({resp.text[:200].strip()}) — gebe GPU-Speicher frei und versuche es erneut", flush=True)
+        free_gpu_servers()
     resp.raise_for_status()
 
     vocals_active = None
@@ -131,12 +142,14 @@ def process_file(
             target_sr=target_sr, denoise=denoise, music_mode=music_mode, pre_info=pre_info, breath=breath,
         )
     except requests.exceptions.ConnectionError:
+        print(f"[tab2] {raw_path.name}: FEHLER — separator_server nicht erreichbar", flush=True)
         return DemucsResult(
             str(raw_path), "", False,
             "separator_server nicht erreichbar. Läuft er? (siehe START.sh / "
             "separator_server/install.sh, Port 8052)",
         )
     except Exception as e:
+        print(f"[tab2] {raw_path.name}: FEHLER — {truncate_output(str(e))}", flush=True)
         return DemucsResult(str(raw_path), "", False, truncate_output(str(e)))
 
 
@@ -148,7 +161,9 @@ def process_files(
     damit die GUI einen Fortschrittsbalken anzeigen kann."""
     results = []
     total = len(raw_paths)
+    from modules.denoise import free_gpu_servers
     for i, p in enumerate(raw_paths, start=1):
+        free_gpu_servers()  # 0.28.3: vor jeder Datei VRAM der Hilfsserver freigeben
         results.append(process_file(p, target_sr=target_sr, denoise=denoise, music_mode=music_mode,
                                         separate=separate, breath=breath))
         if progress_cb:

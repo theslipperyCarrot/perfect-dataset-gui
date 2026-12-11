@@ -19,7 +19,20 @@ from pathlib import Path
 import requests
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
-from config import DENOISE_SERVER_URL
+from config import DENOISE_SERVER_URL, SEPARATOR_SERVER_URL
+
+
+def free_gpu_servers() -> None:
+    """Bittet Denoise- und Separator-Server, ihren GPU-Speicher freizugeben
+    (0.28.3). Fehler werden ignoriert (Server evtl. nicht gestartet)."""
+    for url in (DENOISE_SERVER_URL, SEPARATOR_SERVER_URL):
+        try:
+            base = url.rsplit("/", 1)[0]
+            r = requests.post(base + "/free", timeout=20)
+            if r.ok and r.json().get("reserved_mib_before"):
+                print(f"[gpu] {base}: {r.json()['reserved_mib_before']} MiB freigegeben", flush=True)
+        except Exception:
+            pass
 
 
 def denoise_file(input_path: Path, output_path: Path, timeout: float = 120.0) -> Path:
@@ -35,16 +48,27 @@ def denoise_file(input_path: Path, output_path: Path, timeout: float = 120.0) ->
     except Exception:
         duration_s = 0.0
     timeout = max(timeout, 2.0 * duration_s + 60.0)
-    try:
-        with open(input_path, "rb") as fh:
-            resp = requests.post(DENOISE_SERVER_URL, files={"file": fh}, timeout=timeout)
-        resp.raise_for_status()
-        with open(output_path, "wb") as out:
-            out.write(resp.content)
-        return output_path
-    except Exception as e:
-        print(f"[denoise] Denoise-Server nicht erreichbar/Fehler ({e}) — "
-              f"nutze unbearbeitetes Audio für {input_path.name}.")
-        import shutil
-        shutil.copy(input_path, output_path)
-        return output_path
+    last_err = None
+    for attempt in (1, 2):
+        try:
+            with open(input_path, "rb") as fh:
+                resp = requests.post(DENOISE_SERVER_URL, files={"file": fh}, timeout=timeout)
+            resp.raise_for_status()
+            with open(output_path, "wb") as out:
+                out.write(resp.content)
+            return output_path
+        except Exception as e:
+            last_err = e
+            detail = ""
+            try:
+                detail = f" — Server: {e.response.json().get('detail', '')}"  # type: ignore[attr-defined]
+            except Exception:
+                pass
+            print(f"[denoise] Versuch {attempt}/2 fehlgeschlagen für {input_path.name}: {e}{detail}", flush=True)
+            if attempt == 1:
+                free_gpu_servers()
+    print(f"[denoise] Denoise-Server nicht erreichbar/Fehler ({last_err}) — "
+          f"nutze unbearbeitetes Audio für {input_path.name}.", flush=True)
+    import shutil
+    shutil.copy(input_path, output_path)
+    return output_path

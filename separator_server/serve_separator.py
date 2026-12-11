@@ -93,6 +93,13 @@ def health():
     return {"status": "ok"}
 
 
+@app.post("/free")
+def free():
+    """GPU-Speicher dieses Prozesses freigeben (vom Client aufgerufen)."""
+    _release_model()
+    return {"status": "freed"}
+
+
 @app.post("/separate")
 async def separate(file: UploadFile = File(...), model: str = Form(DEFAULT_MODEL)):
     try:

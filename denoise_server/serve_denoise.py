@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 import soundfile as sf
-from fastapi import FastAPI, UploadFile, File
+from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.responses import FileResponse
 
 app = FastAPI(title="Denoise-Server (Perfect Dataset GUI)")
@@ -142,8 +142,55 @@ def health():
     return {"status": "ok"}
 
 
+CHUNK_S = 45.0    # längere Dateien werden in Abschnitten verarbeitet (0.28.3)
+CONTEXT_S = 1.5   # Einschwing-Kontext links/rechts je Abschnitt (wird verworfen)
+
+
+def _vram_mib():
+    try:
+        import torch
+        if torch.cuda.is_available():
+            return round(torch.cuda.memory_reserved() / 1024 / 1024)
+    except Exception:
+        pass
+    return 0
+
+
+@app.post("/free")
+def free():
+    """GPU-Speicher dieses Prozesses freigeben (vom Client aufgerufen, wenn
+    ein anderer Server keinen VRAM mehr bekommt)."""
+    before = _vram_mib()
+    _release_model()
+    return {"reserved_mib_before": before, "reserved_mib_after": _vram_mib()}
+
+
+def _enhance_chunked(model, df_state, audio, sr, enhance, torch):
+    """Ganze Datei in einem Rutsch (bisher) braucht bei langen Aufnahmen
+    mehrere GB VRAM; deshalb Abschnitte von CHUNK_S mit CONTEXT_S Einschwing-
+    Kontext. Kurze Dateien laufen weiter in einem Stück."""
+    n = audio.shape[-1]
+    chunk, ctx = int(CHUNK_S * sr), int(CONTEXT_S * sr)
+    if n <= chunk + 2 * ctx:
+        out = enhance(model, df_state, torch.from_numpy(np.ascontiguousarray(audio)))
+        return out.detach().cpu().numpy()
+    parts = []
+    for s0 in range(0, n, chunk):
+        e0 = min(n, s0 + chunk)
+        a0, b0 = max(0, s0 - ctx), min(n, e0 + ctx)
+        seg = torch.from_numpy(np.ascontiguousarray(audio[..., a0:b0]))
+        out = enhance(model, df_state, seg).detach().cpu().numpy()
+        parts.append(out[..., s0 - a0: s0 - a0 + (e0 - s0)])
+        del seg, out
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    return np.concatenate(parts, axis=-1)
+
+
 @app.post("/denoise")
 async def denoise(file: UploadFile = File(...)):
+    error = None
+    out_path = None
     try:
         import torch
         _ensure_torchaudio_compat()  # MUSS vor 'from df.enhance import enhance' passieren
@@ -164,14 +211,23 @@ async def denoise(file: UploadFile = File(...)):
             if audio.shape[0] > 1:
                 audio = audio.mean(axis=0, keepdims=True)
 
-            wav_tensor = torch.from_numpy(np.ascontiguousarray(audio))
-            enhanced = enhance(model, df_state, wav_tensor)
-            enhanced_np = enhanced.detach().cpu().numpy()
+            enhanced_np = _enhance_chunked(model, df_state, audio, target_sr, enhance, torch)
             if enhanced_np.ndim == 2:
                 enhanced_np = enhanced_np[0]
 
         out_path = tempfile.NamedTemporaryFile(suffix=".wav", delete=False).name
         sf.write(out_path, enhanced_np, target_sr, subtype="PCM_16")
-        return FileResponse(out_path, media_type="audio/wav")
+    except Exception as e:  # Text merken, Exception selbst NICHT weiterreichen (s.u.)
+        error = f"{type(e).__name__}: {e}"
+        import traceback
+        traceback.print_exc()
     finally:
+        # 0.28.3: Bei einem Fehler hielt das Traceback-Objekt die GPU-Tensoren
+        # (z.B. bei Out-of-Memory) weiter fest -> der Server blieb dauerhaft bei
+        # ~8 GB VRAM, und UVR bekam danach nichts mehr ("500" bei jeder Datei).
+        # Darum wird die Exception hier abgefangen, in Text verwandelt und der
+        # Speicher erst DANACH freigegeben.
         _release_model()
+    if error is not None:
+        raise HTTPException(status_code=500, detail=error)
+    return FileResponse(out_path, media_type="audio/wav")

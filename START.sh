@@ -101,6 +101,7 @@ echo "Starte Denoise-Server (Port 8051)..."
 (
     cd "$SCRIPT_DIR/denoise_server"
     export LD_LIBRARY_PATH="$(torch_ld_library_path "$DENOISE_PY")"
+    export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
     exec "$DENOISE_PY" -m uvicorn serve_denoise:app --port 8051 --host 127.0.0.1
 ) &
 BG_PIDS+=($!)
@@ -111,6 +112,7 @@ if [ -x "$SEPARATOR_PY" ]; then
     (
         cd "$SCRIPT_DIR/separator_server"
         export LD_LIBRARY_PATH="$(torch_ld_library_path "$SEPARATOR_PY")"
+        export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
         exec "$SEPARATOR_PY" -m uvicorn serve_separator:app --port 8052 --host 127.0.0.1
     ) &
     BG_PIDS+=($!)
@@ -143,7 +145,15 @@ fi
 
 echo "Starte Perfect Dataset GUI..."
 export LD_LIBRARY_PATH="$(torch_ld_library_path "$MAIN_PY")"
-"$MAIN_PY" app.py
+# 0.28.3: Standby/Ruhezustand bei Inaktivität verhindern, solange die GUI läuft
+# (lange Läufe wie UVR dauern 4-12 min pro Datei und der Rechner gilt dabei als
+# "untätig"). Nach dem Beenden der GUI gilt wieder die normale Energieverwaltung.
+if command -v systemd-inhibit >/dev/null 2>&1; then
+    systemd-inhibit --what=sleep:idle --who="Perfect Dataset GUI" \
+        --why="Lange Verarbeitung läuft" "$MAIN_PY" app.py
+else
+    "$MAIN_PY" app.py
+fi
 status=$?
 
 # GEÄNDERT: Hintergrund-Server sofort beenden (gibt GPU-Speicher frei),
