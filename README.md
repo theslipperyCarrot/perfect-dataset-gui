@@ -31,10 +31,9 @@ welcome.
    denoising and attenuation of breaths (detected with Respiro-en; setting
    `BREATH_REDUCE_DB`, 20 dB by default, optionally replaced by room tone). Step "Clean pauses" (0.31.0): music residue in speech pauses (20–30 dB below
    speech by default) is overwritten with clean room tone from the same recording;
-   speech stays bit-identical. Two ways to handle music (0.31.2): **remove music** (the engine
-   separates it out, speech is kept) or **cut out music** (the engine only
-   measures where music is; the original is output and those places — music
-   *and* speech there — are skipped in Tab 3 / the export; not calibrated, see
+   speech stays bit-identical. Two ways to handle music (0.31.3): **remove music** (the engine
+   separates it out, speech is kept; clips that had music before get a ♪ in Tab 4) or **cut out music** (the engine only
+   measures where music is; the original is used and clips with music are discarded in Tab 3; not calibrated, see
    `[music]` log lines). A
    cheap level-based pre-check skips longer stretches of pure silence
    (intro/outro/pauses ≥2s) before the actual separation, without shifting
@@ -52,7 +51,7 @@ welcome.
    (at real pauses detected in the audio itself, since whisperX word times are
    often late; otherwise a shared cut at the quietest spot between directly
    adjoining words), with a short cosine fade at the edges.
-4. **Review** — (the round-trip check also flags extra audio at clip edges that is not in the transcript, e.g. a loud "ARD" followed by a long pause; "Re-cut poor clips" trims/re-cuts them) All clips in one editable table: correct the transcript
+4. **Review** — (the round-trip check also flags extra audio at clip edges that is not in the transcript, e.g. a loud "ARD" followed by a long pause; "Re-cut poor clips" trims/re-cuts them; the round-trip button re-scores only red and changed clips, a second button re-scores all; column ♪ + filter show clips that had music in the original) All clips in one editable table: correct the transcript
    directly, optional NISQA quality score + whisperX confidence (both
    highlighted red for poor values), delete individual clips. A display filter hides good clips (all / poor only / suspicious only), so that only the clips that need attention remain in a long list.
 5. **Export** — Creates a permanent folder `output/<speaker>_<date>_<time>/`
@@ -202,10 +201,9 @@ sind ausdrücklich willkommen.
    DeepFilterNet-Denoising und Absenkung von Atemzügen (Erkennung mit Respiro-en; Einstellung
    `BREATH_REDUCE_DB`, standardmäßig 20 dB, optional Raumton-Ersatz). Schritt „Pausen säubern“ (0.31.0): Musikreste in Sprechpausen
    (standardmäßig 20–30 dB unter der Sprache) werden mit sauberem Raumton aus
-   derselben Aufnahme überschrieben; die Sprache bleibt bit-identisch. Zwei Wege für Musik (0.31.2): **herausrechnen** (die Engine
-   trennt sie heraus, Sprache bleibt erhalten) oder **herausschneiden** (die Engine
-   misst nur, wo Musik ist; ausgegeben wird das Original, und diese Stellen — Musik
-   *und* Sprache dort — entfallen in Tab 3 / Export; nicht kalibriert, siehe
+   derselben Aufnahme überschrieben; die Sprache bleibt bit-identisch. Zwei Wege für Musik (0.31.3): **herausrechnen** (die Engine
+   trennt sie heraus, Sprache bleibt erhalten; Clips, die vorher Musik hatten, werden in Tab 4 mit ♪ markiert) oder **herausschneiden** (die Engine
+   misst nur, wo Musik ist; ausgegeben wird das Original, und Clips mit Musik werden in Tab 3 verworfen; nicht kalibriert, siehe
    Log-Zeilen `[music]`). Eine günstige Pegel-Vorprüfung überspringt längere Strecken
    reiner Stille (Intro/Outro/Pausen ≥2s) vor der eigentlichen Trennung,
    ohne die Zeitachse zu verschieben.
@@ -224,7 +222,7 @@ sind ausdrücklich willkommen.
    verspätet sind; sonst gemeinsamer Schnitt an der leisesten Stelle zwischen
    direkt aneinandergrenzenden Wörtern), mit kurzem
    Cosinus-Fade an den Rändern.
-4. **Review** — (der Round-Trip-Check markiert zusätzlich Extra-Audio an den Clip-Rändern, das nicht im Transkript steht, z.B. ein lautes „ARD“ mit langer Pause dahinter; „Mangelhafte Clips neu schneiden“ trimmt/schneidet sie neu) alle Clips in einer bearbeitbaren Tabelle: Transkript direkt
+4. **Review** — (der Round-Trip-Check markiert zusätzlich Extra-Audio an den Clip-Rändern, das nicht im Transkript steht, z.B. ein lautes „ARD“ mit langer Pause dahinter; „Mangelhafte Clips neu schneiden“ trimmt/schneidet sie neu; der Round-Trip-Button bewertet nur rote und geänderte Clips neu, ein zweiter Button alle; Spalte ♪ + Filter zeigen Clips, die im Original Musik hatten) alle Clips in einer bearbeitbaren Tabelle: Transkript direkt
    korrigieren, optional NISQA-Qualitätsbewertung + whisperX-Konfidenz
    (beide rot markiert bei schlechten Werten), einzelne Clips löschen. Ein Anzeige-Filter blendet gute Clips aus (alle / nur mangelhafte / nur auffällige), damit in langen Listen nur übrig bleibt, was Aufmerksamkeit braucht.
 5. **Export** — legt einen dauerhaften Ordner `output/<Sprecher>_<Datum>_<Zeit>/`

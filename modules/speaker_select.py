@@ -587,13 +587,10 @@ def _speaker_foreign_for_file(processed_name: str) -> list:
 
 
 def foreign_for_file(processed_name: str) -> list:
-    """Auszulassende Intervalle einer Datei für Tab 3 und Export: fremde Sprecher
-    (Tab 2b) PLUS seit 0.31.0 Musik-Abschnitte ohne echte Pause
-    (modules/music_detect.py). Überlappendes wird zusammengefasst."""
-    from modules import music_detect
-    spk = _speaker_foreign_for_file(processed_name)
-    mus = music_detect.intervals_for_file(Path(config.PROCESSED_DIR) / processed_name)
-    return music_detect.merge_intervals(list(spk) + list(mus))
+    """Auszulassende Intervalle einer Datei für Tab 3 und Export: fremde Sprecher (Tab 2b).
+    (Musik wird seit 0.31.3 NICHT mehr als Intervall behandelt, sondern je Clip markiert:
+    modules/music_detect.py.)"""
+    return _speaker_foreign_for_file(processed_name)
 
 
 def summarize(res: dict) -> str:

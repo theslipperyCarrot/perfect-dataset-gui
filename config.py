@@ -20,7 +20,7 @@ from pathlib import Path
 # Semantisch: <1.0.0 solange kein vollständiger Echtdurchlauf (alle 5 Tabs,
 # echtes Audio) bestätigt wurde. Wird in Snapshot-Namen mit eingebettet,
 # siehe modules/snapshot.py, und im GUI-Header angezeigt.
-PROJECT_VERSION = "0.31.2"
+PROJECT_VERSION = "0.31.3"
 
 # --- Verzeichnisstruktur ---
 BASE_DIR = Path(__file__).resolve().parent
@@ -72,16 +72,14 @@ SEPARATOR_MODEL = "model_bs_roformer_ep_317_sdr_12.9755.ckpt"
 NISQA_MOS_RED_THRESHOLD = 2.5   # NISQA-Skala 1-5: darunter = rot markiert
 ASR_CONFIDENCE_RED_THRESHOLD = 0.6  # whisperX-Wortkonfidenz 0-1: darunter = rot markiert
 
-# --- Modus "Musik herausschneiden" (seit 0.31.2) ---
-# Die Trenn-Engine liefert nur die Messung (Sprach- vs. Nicht-Sprach-Spur je Fenster);
-# Stellen mit Musik werden verworfen (wie fremde Sprecher in Tab 3/Export ausgelassen).
-# NICHT kalibriert — die Logzeilen "[music] ..." zeigen Pegel und Anzahl je Datei.
-MUSIC_CUT_WINDOW_S = 0.5          # Analysefenster
-MUSIC_CUT_ABS_DB = 30.0           # Nicht-Sprach-Spur muss höchstens X dB unter dem Sprechpegel liegen
-MUSIC_CUT_REL_DB = 12.0           # ... und höchstens X dB leiser sein als die Sprachspur im selben Fenster
-MUSIC_CUT_FLOOR_DB = 12.0         # ... und mindestens X dB über dem Ruhe-Boden der Nicht-Sprach-Spur (10. Perzentil)
-MUSIC_CUT_MIN_S = 1.0             # kürzere Musik-Läufe werden ignoriert
-MUSIC_CUT_PAD_S = 0.25            # Ränder werden um X s erweitert (Musik-Ausklang)
+# --- Musik-Markierung je Clip (seit 0.31.3) ---
+# Tab 2 misst je Datei den Pegel der Nicht-Sprach-Spur (Musik) der Trenn-Engine; ein Fenster
+# (0,5 s) gilt als Musik, wenn sie (a) höchstens ABS_DB unter dem Sprechpegel liegt und
+# (b) mindestens FLOOR_DB über ihrem eigenen Ruhe-Boden. Clip = "mit Musik" ab MIN_FRAC seiner
+# Fenster. NICHT kalibriert — Logzeilen "[music] ..." und Spalte ♪ in Tab 4 zeigen die Werte.
+MUSIC_MARK_ABS_DB = 30.0
+MUSIC_MARK_FLOOR_DB = 12.0
+MUSIC_MARK_MIN_FRAC = 0.05
 
 # Musikreste in Sprechpausen durch Raumton ersetzen (Tab 2, Schritt "Pausen säubern").
 PAUSEFILL_REL_DB = 20.0           # Pause = Pegel unter Sprechpegel - X dB

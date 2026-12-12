@@ -492,6 +492,9 @@ def _entry_is_visible(e, mode=None) -> bool:
     mode = mode or _REVIEW_FILTER
     if mode == "bad":
         return _entry_is_bad(e)
+    if mode == "music":       # Clips, die im Original Musik hatten (♪, seit 0.31.3)
+        from modules import music_detect
+        return music_detect.is_music(music_detect.clip_fraction(e.source_file, e.start_s, e.end_s))
     if mode == "suspicious":  # rot ODER noch gar nicht bewertet
         return _entry_is_bad(e) or (e.nisqa_mos is None and e.asr_confidence is None)
     return True
@@ -508,9 +511,18 @@ def _review_table_rows(entries):
         [i + 1, e.source_file, e.text, "▶",
          _score_badge(e.nisqa_mos, nisqa_threshold),
          _score_badge(e.asr_confidence, asr_threshold),
+         _music_label(e),
          False]
         for i, e in enumerate(entries) if _entry_is_visible(e)
     ]
+
+
+def _music_label(e) -> str:
+    from modules import music_detect
+    try:
+        return music_detect.clip_label(e)
+    except Exception:
+        return ""
 
 
 def _row_entry_index(row, entries):
@@ -524,7 +536,7 @@ def _row_entry_index(row, entries):
 
 def handle_review_filter(choice, entries):
     global _REVIEW_FILTER
-    _REVIEW_FILTER = choice if choice in ("all", "bad", "suspicious") else "all"
+    _REVIEW_FILTER = choice if choice in ("all", "bad", "suspicious", "music") else "all"
     rows = _review_table_rows(entries)
     return rows, t(DEFAULT_LANG, "review_filter_status", shown=len(rows), total=len(entries))
 
@@ -534,6 +546,7 @@ def _review_filter_choices(lang):
         (t(lang, "review_filter_all"), "all"),
         (t(lang, "review_filter_bad"), "bad"),
         (t(lang, "review_filter_suspicious"), "suspicious"),
+        (t(lang, "review_filter_music"), "music"),
     ]
 
 
@@ -677,12 +690,22 @@ ROUNDTRIP_WORKER_PATH = Path(__file__).resolve().parent / "modules" / "roundtrip
 
 
 def handle_roundtrip_check(progress=gr.Progress()):
+    """Seit 0.31.3: nur rote, ungeprüfte und seit der letzten Bewertung geänderte Clips."""
+    return _run_roundtrip(True, progress)
+
+
+def handle_roundtrip_check_all(progress=gr.Progress()):
+    """Alle Clips neu bewerten (auch grüne, unveränderte)."""
+    return _run_roundtrip(False, progress)
+
+
+def _run_roundtrip(pending: bool, progress):
     """Round-Trip-Check als eigenständiger Subprozess (gleiches Prinzip wie
     handle_segment_and_transcribe seit 0.20.7) — garantiert vollständige
     GPU-Speicherfreigabe beim Beenden."""
     progress(0, desc="...")
 
-    cmd = [sys.executable, str(ROUNDTRIP_WORKER_PATH)]
+    cmd = [sys.executable, str(ROUNDTRIP_WORKER_PATH)] + (["--pending"] if pending else [])
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
 
     scored, failed = None, None
@@ -797,7 +820,7 @@ def handle_review_save(table_data, entries):
         e = entries[ei]
         if e.id not in current_by_id:
             continue  # zwischenzeitlich anderweitig entfernt -> nichts zu tun
-        delete_flag = bool(row[6])
+        delete_flag = bool(row[7])
         if delete_flag:
             clip_path = SEGMENTS_DIR / e.clip_filename
             if clip_path.exists():
@@ -1084,6 +1107,8 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                 reg(nisqa_score_btn, "value", "nisqa_score_btn")
                 roundtrip_btn = gr.Button(t(DEFAULT_LANG, "roundtrip_btn"), size="sm")
                 reg(roundtrip_btn, "value", "roundtrip_btn")
+                roundtrip_all_btn = gr.Button(t(DEFAULT_LANG, "roundtrip_all_btn"), size="sm")
+                reg(roundtrip_all_btn, "value", "roundtrip_all_btn")
                 review_save_btn = gr.Button(t(DEFAULT_LANG, "review_save_btn"), variant="primary", size="sm")
                 reg(review_save_btn, "value", "review_save_btn")
             with gr.Row():
@@ -1117,10 +1142,10 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                     t(DEFAULT_LANG, "review_col_nr"), t(DEFAULT_LANG, "review_col_source"),
                     t(DEFAULT_LANG, "review_col_transcript"), t(DEFAULT_LANG, "review_col_play"),
                     t(DEFAULT_LANG, "review_col_nisqa"), t(DEFAULT_LANG, "review_col_whisper"),
-                    t(DEFAULT_LANG, "review_col_delete"),
+                    t(DEFAULT_LANG, "review_col_music"), t(DEFAULT_LANG, "review_col_delete"),
                 ],
-                datatype=["number", "str", "str", "str", "markdown", "markdown", "bool"],
-                column_widths=["5%", "12%", "38%", "7%", "12%", "12%", "7%"],
+                datatype=["number", "str", "str", "str", "markdown", "markdown", "str", "bool"],
+                column_widths=["5%", "12%", "35%", "6%", "11%", "11%", "8%", "7%"],
                 type="array", interactive=True, wrap=True, value=[],
             )
             reg(review_table, "headers6", None)
@@ -1135,6 +1160,9 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
             )
             roundtrip_btn.click(
                 fn=handle_roundtrip_check, inputs=[], outputs=[review_entries, review_table, review_status],
+            )
+            roundtrip_all_btn.click(
+                fn=handle_roundtrip_check_all, inputs=[], outputs=[review_entries, review_table, review_status],
             )
             reclip_btn.click(
                 fn=handle_reclip, inputs=[], outputs=[review_entries, review_table, review_status],
@@ -1459,7 +1487,7 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                 updates.append(gr.update(headers=[
                     t(lang, "review_col_nr"), t(lang, "review_col_source"), t(lang, "review_col_transcript"),
                     t(lang, "review_col_play"), t(lang, "review_col_nisqa"), t(lang, "review_col_whisper"),
-                    t(lang, "review_col_delete"),
+                    t(lang, "review_col_music"), t(lang, "review_col_delete"),
                 ]))
             elif kind == "headers_speaker":
                 updates.append(gr.update(headers=[t(lang, "speaker_col_start"), t(lang, "speaker_col_end")]))

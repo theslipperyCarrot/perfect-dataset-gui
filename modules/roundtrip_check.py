@@ -115,18 +115,48 @@ def transcribe_and_score(clip_path: Path, expected_text: str, language: str = WH
         return None, None
 
 
-def score_all(progress_cb=None) -> tuple[int, int]:
-    """Prüft alle Clips im Manifest. Gibt (geprüft, fehlgeschlagen) zurück.
+def clip_signature(entry) -> str:
+    """Fingerabdruck dessen, was bewertet wurde: Text + Clip-Datei (Größe, Änderungszeit).
+    Ändert sich Text, Zuschnitt oder Trim in Tab 4, ändert sich die Signatur (0.31.3)."""
+    import hashlib
+    p = SEGMENTS_DIR / entry.clip_filename
+    try:
+        st = p.stat()
+        fs = f"{st.st_size}:{st.st_mtime_ns}"
+    except OSError:
+        fs = "none"
+    return hashlib.sha1(f"{entry.text}|{fs}".encode("utf-8")).hexdigest()[:16]
+
+
+def needs_scoring(entry, red_threshold: float) -> bool:
+    """Neu bewerten, wenn noch nie bewertet, rot, oder seit der Bewertung geändert."""
+    if entry.asr_confidence is None:
+        return True
+    if entry.asr_confidence < red_threshold:
+        return True
+    return getattr(entry, "rt_sig", None) != clip_signature(entry)
+
+
+def score_all(progress_cb=None, only_pending: bool = False) -> tuple[int, int]:
+    """Prüft Clips im Manifest. Gibt (geprüft, fehlgeschlagen) zurück.
+    only_pending=True (seit 0.31.3): nur rote, noch nicht bewertete und seit der letzten
+    Bewertung geänderte Clips (Text, Zuschnitt, Trim). Spart bei langen Listen viel Zeit.
     Speichert nach JEDEM Clip (gleiches Prinzip wie Tab 3 seit 0.17.1) —
     ein Abbruch mittendrin verliert nicht die bereits geprüften Clips."""
+    from modules import settings as _settings
     entries = load_manifest()
+    thr = _settings.get("ASR_CONFIDENCE_RED_THRESHOLD")
+    todo = [e for e in entries if (not only_pending) or needs_scoring(e, thr)]
+    if only_pending:
+        print(f"[roundtrip] {len(todo)} von {len(entries)} Clip(s) werden neu bewertet (rot, ungeprüft oder geändert)", flush=True)
     scored, failed = 0, 0
-    total = len(entries)
-    for i, e in enumerate(entries, start=1):
+    total = len(todo)
+    for i, e in enumerate(todo, start=1):
         score, asr_text = transcribe_and_score(SEGMENTS_DIR / e.clip_filename, e.text)
         if score is not None:
             e.asr_confidence = score
             e.asr_text = asr_text
+            e.rt_sig = clip_signature(e)
             scored += 1
         else:
             failed += 1
@@ -145,5 +175,6 @@ if __name__ == "__main__":
     def _cli_progress_cb(i, total, clip_id):
         print(f"PDG_PROGRESS {i} {total} {clip_id}", flush=True)
 
-    _scored, _failed = score_all(progress_cb=_cli_progress_cb)
+    import sys as _sys
+    _scored, _failed = score_all(progress_cb=_cli_progress_cb, only_pending="--pending" in _sys.argv)
     print(f"PDG_DONE {_scored} {_failed}", flush=True)

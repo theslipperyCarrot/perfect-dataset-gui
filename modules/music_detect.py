@@ -1,28 +1,26 @@
 """
-Modus "Musik herausschneiden" (Tab 2, seit 0.31.2).
+Musik-Markierung je Clip (seit 0.31.3; ersetzt die Intervall-Erkennung aus 0.31.2).
 
-Zwei klar getrennte Wege im Tab 2:
- * "Musik herausrechnen": die Trenn-Engine rechnet die Musik heraus, die Sprach-
-   spur bleibt erhalten (bisheriges Verhalten).
- * "Musik herausschneiden": Die Engine läuft NUR als Messgerät. Ausgegeben wird das
-   ORIGINAL (ungetrennt, also ohne Trenn-Artefakte); Stellen mit Musik werden als
-   "verworfen" markiert und in Tab 3 sowie im Export wie fremde Sprecher
-   ausgelassen (Sprache UND Musik dort entfallen). Das Audio wird nicht zerschnitten,
-   die Zeitachse bleibt unverändert.
+Idee (Pete): Die Trenn-Engine (UVR/Demucs) liefert zwei Spuren. Wo die Nicht-Sprach-Spur
+laut ist, war im Original Musik. Dieses Wissen geht nach dem Herausrechnen verloren —
+deshalb wird es in Tab 2 je Datei gemessen und gespeichert (data/current/music/<Datei>.json:
+Pegel beider Spuren je 0,5-s-Fenster, Rohwerte, keine Entscheidung). Erst später, mit den
+aktuellen Einstellungen, wird je Clip gerechnet, welcher Anteil seiner Fenster Musik hatte:
 
-Erkennung (aus den beiden Stems der Engine, Fenster MUSIC_CUT_WINDOW_S):
-   Ein Fenster gilt als Musik, wenn die Nicht-Sprach-Spur
-     (a) mindestens MUSIC_CUT_ABS_DB unter dem Sprechpegel (90. Perzentil der Sprach-
-         spur) liegt oder lauter  -> nicht nur Raumrauschen, und
-     (b) höchstens MUSIC_CUT_REL_DB leiser ist als die Sprachspur im selben Fenster
-         -> Musik ist hörbar neben/über der Sprache, und
-     (c) mindestens MUSIC_CUT_FLOOR_DB über dem eigenen Ruhe-Boden der Nicht-Sprach-
-         spur dieser Datei (10. Perzentil) -> gleichmäßiges Raumrauschen zählt nie,
-         auch nicht in langen Sprechpausen.
-   Einzelne Fenster werden verbunden/ignoriert (MUSIC_CUT_MIN_S), Ränder um
-   MUSIC_CUT_PAD_S erweitert. Betrifft das mehr als MAX_FRACTION einer Datei, wird die
-   Erkennung als Fehlalarm verworfen (Warnung im Log, nichts wird ausgelassen).
-Die Ergebnisse stehen je Datei als JSON in data/current/music/.
+ * Tab 4 zeigt die Spalte "♪" (z.B. "♪ 40%") und hat den Filter "Nur Clips mit Musik".
+ * Modus "Musik herausschneiden": das ORIGINAL (ungetrennt) wird verwendet, und Clips mit
+   Musik werden in Tab 3 gleich nach dem Schneiden verworfen. Das Audio wird nie
+   zerschnitten, die Zeitachse bleibt unverändert, es gibt keine Bruchstücke.
+ * Modus "Musik herausrechnen": nichts wird verworfen, nur markiert.
+
+Fenster gilt als Musik, wenn die Nicht-Sprach-Spur
+   (a) höchstens MUSIC_MARK_ABS_DB unter dem Sprechpegel (90. Perzentil der Sprachspur) liegt
+       (sonst nur Raumrauschen) und
+   (b) mindestens MUSIC_MARK_FLOOR_DB über ihrem eigenen Ruhe-Boden in dieser Datei
+       (10. Perzentil) liegt.
+(Die Bedingung "höchstens X dB leiser als die Sprache" aus 0.31.2 entfällt: Musik unter
+Sprache ist meist 15-30 dB leiser als die Sprache und wurde deshalb nicht gefunden.)
+Ein Clip gilt als "mit Musik", wenn mindestens MUSIC_MARK_MIN_FRAC seiner Fenster Musik haben.
 """
 import json
 from pathlib import Path
@@ -32,7 +30,8 @@ import numpy as np
 import config
 from modules import settings
 
-MAX_FRACTION = 0.6
+WIN_S = 0.5
+_CACHE = {}
 
 
 def _music_dir() -> Path:
@@ -48,15 +47,14 @@ def _win_db(x: np.ndarray, n_win: int, win: int) -> np.ndarray:
     return out
 
 
-def detect_from_stems(vocals: np.ndarray, other: np.ndarray, sr: int) -> dict:
-    """Gibt {'intervals', 'level_db', 'n_win', 'n_flag', 'median_other_db', 'dur',
-    'ignored'} zurück."""
-    win_s = settings.get("MUSIC_CUT_WINDOW_S")
-    abs_db = settings.get("MUSIC_CUT_ABS_DB")
-    rel_db = settings.get("MUSIC_CUT_REL_DB")
-    min_s = settings.get("MUSIC_CUT_MIN_S")
-    floor_db = settings.get("MUSIC_CUT_FLOOR_DB")
-    pad_s = settings.get("MUSIC_CUT_PAD_S")
+def has_stems(other: np.ndarray) -> bool:
+    """False, wenn keine echte Trennung lief (Durchreichen liefert eine leere Nicht-Sprach-Spur)."""
+    other = np.asarray(other)
+    return other.size > 0 and float(np.max(np.abs(other))) > 1e-6
+
+
+def measure_stems(vocals: np.ndarray, other: np.ndarray, sr: int) -> dict:
+    """Rohmessung: Pegel (dB) je 0,5-s-Fenster für Sprach- und Nicht-Sprach-Spur."""
     v = np.asarray(vocals, dtype=np.float32)
     o = np.asarray(other, dtype=np.float32)
     if v.ndim > 1:
@@ -64,104 +62,99 @@ def detect_from_stems(vocals: np.ndarray, other: np.ndarray, sr: int) -> dict:
     if o.ndim > 1:
         o = o.mean(axis=1)
     n = min(len(v), len(o))
-    v, o = v[:n], o[:n]
-    dur = n / float(sr) if sr else 0.0
-    out = {"intervals": [], "level_db": None, "n_win": 0, "n_flag": 0, "median_other_db": None,
-           "dur": dur, "ignored": False}
-    win = max(1, int(win_s * sr))
+    win = max(1, int(WIN_S * sr))
     n_win = int(np.ceil(n / win)) if n else 0
-    if n_win < 2:
-        return out
-    vdb, odb = _win_db(v, n_win, win), _win_db(o, n_win, win)
+    return {"win_s": WIN_S, "dur": n / float(sr) if sr else 0.0,
+            "vocals_db": [round(float(x), 1) for x in _win_db(v[:n], n_win, win)],
+            "other_db": [round(float(x), 1) for x in _win_db(o[:n], n_win, win)]}
+
+
+def flag_windows(meas: dict) -> np.ndarray:
+    vdb = np.asarray(meas.get("vocals_db", []), dtype=float)
+    odb = np.asarray(meas.get("other_db", []), dtype=float)
+    if len(vdb) < 2 or len(odb) != len(vdb):
+        return np.zeros(len(odb), dtype=bool)
     level = float(np.percentile(vdb, 90))
-    floor_o = float(np.percentile(odb, 10))   # Ruhe-Boden der Nicht-Sprach-Spur dieser Datei
-    flag = (odb >= level - abs_db) & (odb >= vdb - rel_db) & (odb >= floor_o + floor_db)
-    out.update(level_db=level, n_win=n_win, n_flag=int(flag.sum()), median_other_db=float(np.median(odb)))
-    # Läufe bilden, Lücken <= 1 Fenster überbrücken, kurze Läufe verwerfen
-    runs, i = [], 0
-    while i < n_win:
-        if flag[i]:
-            j = i
-            while j < n_win and flag[j]:
-                j += 1
-            runs.append([i, j])
-            i = j
-        else:
-            i += 1
-    merged = []
-    for a, b in runs:
-        if merged and a - merged[-1][1] <= 1:
-            merged[-1][1] = b
-        else:
-            merged.append([a, b])
-    ivs = []
-    for a, b in merged:
-        s, e = a * win_s, min(b * win_s, dur)
-        if e - s >= min_s:
-            ivs.append((max(0.0, s - pad_s), min(dur, e + pad_s)))
-    ivs = merge_intervals(ivs)
-    total = sum(e - s for s, e in ivs)
-    if dur > 0 and total / dur > MAX_FRACTION:
-        out["ignored"] = True
-        out["ignored_intervals"] = ivs
-        return out
-    out["intervals"] = ivs
-    return out
+    floor_o = float(np.percentile(odb, 10))
+    return (odb >= level - settings.get("MUSIC_MARK_ABS_DB")) & (odb >= floor_o + settings.get("MUSIC_MARK_FLOOR_DB"))
 
 
-def merge_intervals(ivs: list, gap: float = 0.0) -> list:
-    ivs = sorted((float(s), float(e)) for s, e in ivs if e > s)
-    out = []
-    for s, e in ivs:
-        if out and s <= out[-1][1] + gap:
-            out[-1] = (out[-1][0], max(out[-1][1], e))
-        else:
-            out.append((s, e))
-    return out
-
-
-def describe(name: str, res: dict) -> str:
-    """Eine Logzeile je Datei (Pegel und Ergebnis zur Kalibrierung)."""
-    if res.get("level_db") is None:
-        line = f"[music] {name}: zu kurz für die Prüfung"
+def describe(name: str, meas: dict, mode: str) -> str:
+    vdb = np.asarray(meas.get("vocals_db", []), dtype=float)
+    odb = np.asarray(meas.get("other_db", []), dtype=float)
+    if len(vdb) < 2:
+        line = f"[music] {name}: zu kurz für die Messung"
     else:
-        head = (f"Sprechpegel {res['level_db']:.0f} dB, Nicht-Sprach-Spur im Median {res['median_other_db']:.0f} dB, "
-                f"{res['n_flag']}/{res['n_win']} Fenster mit Musik")
-        if res.get("ignored"):
-            iv = res.get("ignored_intervals", [])
-            line = (f"[music] {name}: {head}; WARNUNG: {sum(e - s for s, e in iv) / max(res['dur'], 1e-9) * 100:.0f}% "
-                    "der Datei wären betroffen — als Fehlalarm verworfen, nichts wird ausgelassen")
-        else:
-            iv = res["intervals"]
-            lst = ", ".join(f"{a:.1f}-{b:.1f}" for a, b in iv[:40])
-            line = (f"[music] {name}: {head}; {len(iv)} Musik-Abschnitt(e) werden verworfen "
-                    f"({sum(e - s for s, e in iv):.1f} s)" + (f": {lst}" if iv else "") + (" …" if len(iv) > 40 else ""))
+        fl = flag_windows(meas)
+        line = (f"[music] {name}: Sprechpegel {np.percentile(vdb, 90):.0f} dB, Nicht-Sprach-Spur Ruhe-Boden "
+                f"{np.percentile(odb, 10):.0f} dB / Median {np.median(odb):.0f} dB / Maximum {odb.max():.0f} dB; "
+                f"{int(fl.sum())}/{len(fl)} Fenster ({fl.sum() * meas['win_s']:.0f} s) mit Musik gemessen "
+                f"(Modus: {'herausschneiden' if mode == 'cut' else 'herausrechnen'})")
     print(line, flush=True)
     return line
 
 
-def save_cut(stem: str, intervals: list) -> None:
+def save_measure(stem: str, meas: dict, mode: str) -> None:
     d = _music_dir()
     d.mkdir(parents=True, exist_ok=True)
-    (d / f"{stem}.json").write_text(json.dumps({"intervals": [[float(s), float(e)] for s, e in intervals]}),
-                                    encoding="utf-8")
+    (d / f"{stem}.json").write_text(json.dumps({**meas, "mode": mode}), encoding="utf-8")
+    _CACHE.clear()
 
 
-def clear_cut(stem: str) -> None:
+def clear_measure(stem: str) -> None:
     p = _music_dir() / f"{stem}.json"
     if p.exists():
         p.unlink()
+    _CACHE.clear()
 
 
-def intervals_for_file(path) -> list:
-    """Verworfene Musik-Abschnitte einer verarbeiteten Datei (aus Tab 2 gespeichert).
-    Ohne gespeichertes Ergebnis (Modus 'herausrechnen') -> []."""
-    p = _music_dir() / f"{Path(path).stem}.json"
+def load_measure(source_file) -> dict:
+    """Messung zur verarbeiteten Datei (Name mit oder ohne .wav) oder None."""
+    p = _music_dir() / f"{Path(str(source_file)).stem}.json"
     try:
         if not p.exists():
-            return []
-        data = json.loads(p.read_text(encoding="utf-8"))
-        return [(float(s), float(e)) for s, e in data.get("intervals", [])]
+            return None
+        key = (str(p), p.stat().st_mtime_ns)
+        hit = _CACHE.get(key)
+        if hit is None:
+            hit = json.loads(p.read_text(encoding="utf-8"))
+            hit["_flags"] = flag_windows(hit)
+            _CACHE.clear()
+            _CACHE[key] = hit
+        return hit
     except Exception as e:
         print(f"[music] {p.name}: nicht lesbar ({type(e).__name__}: {e}) — ignoriert", flush=True)
-        return []
+        return None
+
+
+def clip_fraction(source_file, start_s: float, end_s: float):
+    """Anteil der Fenster eines Clips, die Musik hatten (0..1); None = keine Messung vorhanden.
+    Flags werden aus den gespeicherten Rohwerten mit den AKTUELLEN Einstellungen berechnet."""
+    meas = load_measure(source_file)
+    if not meas:
+        return None
+    meas["_flags"] = flag_windows(meas)  # Einstellungen können sich geändert haben
+    flags = meas["_flags"]
+    w = meas["win_s"]
+    if len(flags) == 0 or end_s <= start_s:
+        return 0.0
+    a = max(0, int(start_s / w))
+    b = min(len(flags), int(np.ceil(end_s / w)))
+    if b <= a:
+        return 0.0
+    return float(flags[a:b].mean())
+
+
+def is_music(frac) -> bool:
+    return frac is not None and frac >= settings.get("MUSIC_MARK_MIN_FRAC") and frac > 0
+
+
+def clip_label(entry) -> str:
+    """Text für die Tab-4-Spalte "♪": leer oder z.B. "♪ 40%"."""
+    frac = clip_fraction(entry.source_file, entry.start_s, entry.end_s)
+    return f"♪ {frac * 100:.0f}%" if is_music(frac) else ""
+
+
+def file_mode(source_file) -> str:
+    meas = load_measure(source_file)
+    return (meas or {}).get("mode", "")

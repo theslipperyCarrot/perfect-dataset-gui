@@ -23,7 +23,7 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 from config import SEGMENTS_DIR, PROCESSED_DIR, WHISPERX_LANGUAGE
 from modules import settings
 from modules.segment_and_transcribe import load_manifest, save_manifest, reclip_entry, extract_clip_audio
-from modules.roundtrip_check import transcribe_and_score
+from modules.roundtrip_check import transcribe_and_score, clip_signature
 from modules import ctc_check
 
 import soundfile as sf
@@ -128,6 +128,7 @@ def reclip_all(device: str = "cuda", language: str = WHISPERX_LANGUAGE, progress
             entry.duration_s = round(len(audio) / sr, 3)
             entry.asr_confidence = score
             entry.asr_text = new_text
+            entry.rt_sig = clip_signature(entry)
             if score >= threshold:
                 improved += 1
             else:
@@ -138,6 +139,7 @@ def reclip_all(device: str = "cuda", language: str = WHISPERX_LANGUAGE, progress
             clip_path.write_bytes(original_bytes)
             entry.start_s, entry.end_s, entry.duration_s = original_start, original_end, original_duration
             entry.asr_confidence = original_score
+            entry.rt_sig = clip_signature(entry)
             still_bad += 1
 
         save_manifest(entries)

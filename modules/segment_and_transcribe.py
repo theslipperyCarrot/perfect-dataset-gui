@@ -61,6 +61,7 @@ class ClipEntry:
     id: str = field(default="")
     asr_confidence: float = None  # Round-Trip-Score (0-1, 1=perfekte Übereinstimmung) — siehe modules/roundtrip_check.py; None = noch nicht geprüft
     nisqa_mos: float = None       # NISQA Mean-Opinion-Score (1-5), None = noch nicht bewertet
+    rt_sig: str = None            # Fingerabdruck (Text + Clip-Datei) bei der letzten Round-Trip-Bewertung — erkennt geänderte Clips (0.31.3)
     asr_text: str = None          # Text, den die unabhängige Round-Trip-Neu-Transkription gehört hat (Vorschlag für das Transkript in Tab 4); None = noch nicht geprüft
 
 
@@ -1079,7 +1080,7 @@ def process_file(processed_path: Path, device: str = "cuda", language: str = WHI
     if foreign:
         n_before = len(words)
         words, hard_after = _drop_foreign_words(words, foreign)
-        print(f"[segment] {processed_path.name}: Auslassen aktiv (fremde Sprecher/Musik): {len(foreign)} Abschnitt(e) "
+        print(f"[segment] {processed_path.name}: Auslassen aktiv (fremde Sprecher): {len(foreign)} Abschnitt(e) "
               f"({sum(e - s for s, e in foreign):.1f} s), {n_before - len(words)} Wort/Wörter entfallen, "
               f"{len(hard_after)} erzwungene Trennstelle(n)", flush=True)
         if not words:
@@ -1175,7 +1176,31 @@ def process_file(processed_path: Path, device: str = "cuda", language: str = WHI
             text=text,
         ))
 
+    entries = _discard_music_clips(processed_path, entries)
     return entries
+
+
+def _discard_music_clips(processed_path: Path, entries: list) -> list:
+    """Musik-Markierung (0.31.3). Modus "herausschneiden": Clips mit Musik werden gleich
+    verworfen (Clip-Datei gelöscht). Modus "herausrechnen": nur Logzeile, Markierung in Tab 4."""
+    from modules import music_detect
+    meas = music_detect.load_measure(processed_path.name)
+    if not meas or not entries:
+        return entries
+    cut = meas.get("mode") == "cut"
+    kept, marked = [], 0
+    for e in entries:
+        frac = music_detect.clip_fraction(processed_path.name, e.start_s, e.end_s)
+        if music_detect.is_music(frac):
+            marked += 1
+            if cut:
+                (SEGMENTS_DIR / e.clip_filename).unlink(missing_ok=True)
+                print(f"[music] {e.id}: verworfen (♪ {frac * 100:.0f}% der Fenster mit Musik, {e.start_s:.1f}-{e.end_s:.1f} s)", flush=True)
+                continue
+        kept.append(e)
+    print(f"[music] {processed_path.name}: {marked} von {len(entries)} Clip(s) mit Musik"
+          + (" -> verworfen" if cut else " (nur markiert, siehe Spalte ♪ in Tab 4)"), flush=True)
+    return kept
 
 
 def _release_whisperx():

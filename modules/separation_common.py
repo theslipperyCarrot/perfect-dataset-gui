@@ -234,22 +234,27 @@ def finalize_vocals(
     wurde, siehe find_active_regions())."""
     info = pre_info
 
-    # Modus "Musik herausschneiden" (0.31.2): Engine nur als Messgerät. Ausgegeben wird das
-    # ORIGINAL; Musik-Stellen werden verworfen (Tab 3/Export lassen sie aus).
+    # Musik-Messung (0.31.3): solange die Stems da sind, Pegel beider Spuren je Fenster
+    # speichern — danach ist nicht mehr feststellbar, wo im Original Musik war. Die
+    # Entscheidung (♪ in Tab 4, Verwerfen im Schneide-Modus) fällt erst später in Tab 3/4.
     from modules import music_detect
-    cut_intervals = []
-    if music_mode == "cut_music_sections":
-        res_m = music_detect.detect_from_stems(vocals_audio, other_audio, sr)
-        music_detect.describe(raw_path.name, res_m)
-        cut_intervals = res_m["intervals"]
+    music_meas = None
+    cut_mode = music_mode == "cut_music_sections"
+    if music_detect.has_stems(other_audio):
+        music_meas = music_detect.measure_stems(vocals_audio, other_audio, sr)
+        music_detect.describe(raw_path.name, music_meas, "cut" if cut_mode else "remove")
+    elif cut_mode:
+        print(f"[music] {raw_path.name}: WARNUNG — keine Trennung gelaufen, Musik kann nicht gemessen werden", flush=True)
+        cut_mode = False
+    if cut_mode:
+        # Modus "Musik herausschneiden": das ORIGINAL (ungetrennt) wird verwendet.
         orig, orig_sr = sf.read(str(raw_path))
         if orig.ndim > 1:
             orig = orig.mean(axis=1)
         vocals_audio, sr = np.asarray(orig, dtype=np.float32), orig_sr
         if info:
             info += "; "
-        info += (f"{len(cut_intervals)} Musik-Abschnitt(e) ({sum(e - s for s, e in cut_intervals):.0f}s) verworfen"
-                 if not res_m["ignored"] else "Musik-Erkennung als Fehlalarm verworfen")
+        info += "Original ohne Trennung (Clips mit Musik werden in Tab 3 verworfen)"
 
     rms_after_separation = _rms(vocals_audio)
     if rms_after_separation < SILENCE_RMS_THRESHOLD:
@@ -330,12 +335,12 @@ def finalize_vocals(
     target_path = PROCESSED_DIR / f"{raw_path.stem}.wav"
     sf.write(str(target_path), vocals_audio, target_sr, subtype="PCM_16")
     try:
-        if music_mode == "cut_music_sections":
-            music_detect.save_cut(raw_path.stem, cut_intervals)
+        if music_meas is not None:
+            music_detect.save_measure(raw_path.stem, music_meas, "cut" if cut_mode else "remove")
         else:
-            music_detect.clear_cut(raw_path.stem)
+            music_detect.clear_measure(raw_path.stem)
     except Exception as e:
-        print(f"[music] {raw_path.name}: Ergebnis nicht gespeichert ({type(e).__name__}: {e})", flush=True)
+        print(f"[music] {raw_path.name}: Messung nicht gespeichert ({type(e).__name__}: {e})", flush=True)
     log_stage(raw_path.name, "fertig gespeichert")
 
     return DemucsResult(str(raw_path), str(target_path), True, info=info)
