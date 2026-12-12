@@ -55,22 +55,11 @@ STRINGS = {
         "engine_opt_demucs": "Demucs (htdemucs_ft, schnell)",
         "engine_opt_uvr": "UVR / audio-separator (BS-Roformer, oft sauberer)",
         "engine_info": (
-            "Demucs ist schneller und läuft immer mit (Standard-Installation). "
             "UVR (Ultimate Vocal Remover, hier über das Paket audio-separator) "
-            "gilt in der Community oft als sauberer bei der Vocal-Trennung, "
-            "ist aber rechenintensiver und braucht eine eigene, separate "
+            "trennt deutlich sauberer (Standard seit 0.31.0), braucht aber eine "
+            "eigene, separate "
             "Installation: bash separator_server/install.sh — ohne die läuft "
             "diese Option auf einen klaren Fehler statt eines stillen Fallbacks."
-        ),
-        "music_mode_label": "Umgang mit Musik",
-        "music_mode_opt1": "Musik entfernen, Sprache behalten (Standard)",
-        "music_mode_opt2": "Abschnitte mit Musik komplett herausschneiden",
-        "music_mode_info": (
-            "Erste Option: die Engine versucht Musik herauszurechnen, Sprache "
-            "bleibt als (evtl. leicht unsauber) getrennte Spur erhalten. Zweite "
-            "Option: Zeitabschnitte mit zu viel Musik-Restenergie werden "
-            "komplett entfernt statt eine unsaubere Trennung zu behalten — "
-            "höhere Datensatz-Qualität, aber ggf. weniger Material."
         ),
         "denoise_checkbox_label": "Zusätzliches Denoising (DeepFilterNet)",
         "steps_label": "Was soll erledigt werden?",
@@ -78,6 +67,7 @@ STRINGS = {
         "step_separate": "Musik/Hintergrund entfernen (Trenn-Engine unten)",
         "step_denoise": "Rauschen entfernen (DeepFilterNet)",
         "step_breath": "Atemzüge absenken (Respiro-en)",
+        "step_pausefill": "Pausen säubern (Musikreste durch Raumton ersetzen)",
         "demucs_btn": "Audio bereinigen",
         "processed_table_label": "Bereinigte Dateien (data/processed)",
         "tab2b_title": "2b. Sprecher wählen",
@@ -296,10 +286,22 @@ STRINGS = {
         "setting_RECLIP_MARGIN_S_info": "Wie viel zusätzlicher Kontext beim automatischen Neu-Zuschnitt links/rechts aus der Quelldatei geladen wird (erster Versuch; jeder weitere Versuch verdoppelt/verdreifacht diesen Wert).",
         "setting_RECLIP_MAX_ATTEMPTS_label": "Neu-Zuschnitt-Versuche",
         "setting_RECLIP_MAX_ATTEMPTS_info": "Wie oft mit größer werdendem Suchfenster neu versucht wird, bevor beim automatischen Neu-Zuschnitt aufgegeben wird.",
-        "setting_MUSIC_CUT_WINDOW_S_label": "Musik-Analysefenster (s)",
-        "setting_MUSIC_CUT_WINDOW_S_info": "Fenstergröße für die Musik-Energie-Analyse (Modus 'Musik-Abschnitte rausschneiden').",
-        "setting_MUSIC_CUT_ENERGY_RATIO_label": "Musik-Schwellwert",
-        "setting_MUSIC_CUT_ENERGY_RATIO_info": "Anteil Musik-Energie an der Gesamtenergie, ab dem ein Zeitfenster als 'zu musikalisch' gilt und entfernt wird.",
+        "setting_MUSIC_DETECT_ENABLED_label": 'Musik-Abschnitte auslassen (1 = ja)',
+        "setting_MUSIC_DETECT_ENABLED_info": 'Abschnitte ohne echte Sprechpause werden in Tab 3 und im Export wie fremde Sprecher ausgelassen. Das Audio selbst bleibt unverändert.',
+        "setting_MUSIC_DETECT_FLOOR_REL_DB_label": 'Musik: Pausen-Tiefe (dB)',
+        "setting_MUSIC_DETECT_FLOOR_REL_DB_info": 'Eine echte Pause muss mindestens so viel dB unter dem Sprechpegel liegen. Kleiner = strenger bei Musik (mehr wird ausgelassen), größer = weniger. Die Logzeilen [music] zeigen Pegel und Schwelle je Datei.',
+        "setting_MUSIC_DETECT_MIN_S_label": 'Musik: Mindestlänge ohne Pause (s)',
+        "setting_MUSIC_DETECT_MIN_S_info": 'So lange muss ein Abschnitt ohne echte Pause sein, damit er als Musik gilt. Kürzer = empfindlicher, aber Gefahr, flüssige Sprache auszulassen.',
+        "setting_MUSIC_DETECT_DIP_S_label": 'Musik: kürzeste Pause (s)',
+        "setting_MUSIC_DETECT_DIP_S_info": 'So kurz darf ein Pegeleinbruch sein und zählt trotzdem als echte Pause (Wortlücke).',
+        "setting_PAUSEFILL_REL_DB_label": 'Pausen säubern: Pause ab (dB unter Sprache)',
+        "setting_PAUSEFILL_REL_DB_info": 'Alles, was mindestens so viel dB unter dem Sprechpegel liegt, gilt als Pause (Standard 20).',
+        "setting_PAUSEFILL_CLEAN_DB_label": 'Pausen säubern: schon sauber ab (dB)',
+        "setting_PAUSEFILL_CLEAN_DB_info": 'Pausen, die mindestens so viel dB unter dem Sprechpegel liegen, sind sauber und bleiben unberührt. Dazwischen (Standard 20-30 dB) wird Raumton eingesetzt.',
+        "setting_PAUSEFILL_MIN_PAUSE_S_label": 'Pausen säubern: Mindestlänge (s)',
+        "setting_PAUSEFILL_MIN_PAUSE_S_info": 'Kürzere Pausen werden nicht angefasst.',
+        "setting_PAUSEFILL_MARGIN_S_label": 'Pausen säubern: Schutzrand (s)',
+        "setting_PAUSEFILL_MARGIN_S_info": 'So viel bleibt an beiden Pausenseiten unverändert, damit Wortenden nie beschnitten werden.',
         "setting_SILENCE_SKIP_WINDOW_S_label": "Stille-Analysefenster (s)",
         "setting_SILENCE_SKIP_WINDOW_S_info": "Fenstergröße für die Stille-Vorprüfung vor der Trennung (Tab 2).",
         "setting_SILENCE_SKIP_MIN_DURATION_S_label": "Mindest-Stille zum Überspringen (s)",
@@ -380,22 +382,13 @@ STRINGS = {
             "bash separator_server/install.sh — without it, this option fails "
             "clearly instead of silently falling back."
         ),
-        "music_mode_label": "How to handle music",
-        "music_mode_opt1": "Remove music, keep speech (default)",
-        "music_mode_opt2": "Cut out sections with music entirely",
-        "music_mode_info": (
-            "First option: the engine tries to subtract the music, speech "
-            "remains as a (possibly slightly imperfect) separated track. "
-            "Second option: time sections with too much residual music energy "
-            "get removed entirely instead of keeping an imperfect separation "
-            "— higher dataset quality, but possibly less material."
-        ),
         "denoise_checkbox_label": "Additional denoising (DeepFilterNet)",
         "steps_label": "What should be done?",
         "steps_info": "Everything ticked runs in sequence per file. Unticked steps are skipped (e.g. only attenuate breaths on an already clean recording). The breath step uses the values from Settings (default 20 dB); Tab 3 handles breaths independently according to the setting “Attenuate breaths” (0 = off there too).",
         "step_separate": "Remove music/background (separation engine below)",
         "step_denoise": "Remove noise (DeepFilterNet)",
         "step_breath": "Attenuate breaths (Respiro-en)",
+        "step_pausefill": "Clean pauses (replace music residue with room tone)",
         "demucs_btn": "Clean audio",
         "processed_table_label": "Cleaned files (data/processed)",
         "tab2b_title": "2b. Choose speaker",
@@ -611,10 +604,22 @@ STRINGS = {
         "setting_RECLIP_MARGIN_S_info": "How much extra context gets loaded left/right from the source file for the automatic re-cut (first attempt; each further attempt doubles/triples this value).",
         "setting_RECLIP_MAX_ATTEMPTS_label": "Auto-recut attempts",
         "setting_RECLIP_MAX_ATTEMPTS_info": "How many times to retry with a growing search window before giving up on the automatic re-cut.",
-        "setting_MUSIC_CUT_WINDOW_S_label": "Music analysis window (s)",
-        "setting_MUSIC_CUT_WINDOW_S_info": "Window size for the music-energy analysis ('cut out music sections' mode).",
-        "setting_MUSIC_CUT_ENERGY_RATIO_label": "Music threshold",
-        "setting_MUSIC_CUT_ENERGY_RATIO_info": "Share of music energy in total energy above which a time window counts as 'too musical' and gets removed.",
+        "setting_MUSIC_DETECT_ENABLED_label": "Skip music sections (1 = yes)",
+        "setting_MUSIC_DETECT_ENABLED_info": "Sections without a real speech pause are skipped in Tab 3 and in the export like foreign speakers. The audio itself is not changed.",
+        "setting_MUSIC_DETECT_FLOOR_REL_DB_label": "Music: pause depth (dB)",
+        "setting_MUSIC_DETECT_FLOOR_REL_DB_info": "A real pause must lie at least this many dB below the speech level. Smaller = stricter on music (more is skipped), larger = less. The [music] log lines show level and threshold per file.",
+        "setting_MUSIC_DETECT_MIN_S_label": "Music: minimum length without pause (s)",
+        "setting_MUSIC_DETECT_MIN_S_info": "How long a section must be without a real pause to count as music. Shorter = more sensitive, but risks skipping fluent speech.",
+        "setting_MUSIC_DETECT_DIP_S_label": "Music: shortest pause (s)",
+        "setting_MUSIC_DETECT_DIP_S_info": "How short a level dip may be and still count as a real pause (gap between words).",
+        "setting_PAUSEFILL_REL_DB_label": "Clean pauses: pause from (dB below speech)",
+        "setting_PAUSEFILL_REL_DB_info": "Anything at least this many dB below the speech level counts as a pause (default 20).",
+        "setting_PAUSEFILL_CLEAN_DB_label": "Clean pauses: already clean from (dB)",
+        "setting_PAUSEFILL_CLEAN_DB_info": "Pauses at least this many dB below the speech level are clean and stay untouched. In between (default 20-30 dB) room tone is inserted.",
+        "setting_PAUSEFILL_MIN_PAUSE_S_label": "Clean pauses: minimum length (s)",
+        "setting_PAUSEFILL_MIN_PAUSE_S_info": "Shorter pauses are not touched.",
+        "setting_PAUSEFILL_MARGIN_S_label": "Clean pauses: protective margin (s)",
+        "setting_PAUSEFILL_MARGIN_S_info": "This much stays unchanged on both sides of a pause so word endings are never clipped.",
         "setting_SILENCE_SKIP_WINDOW_S_label": "Silence analysis window (s)",
         "setting_SILENCE_SKIP_WINDOW_S_info": "Window size for the silence pre-check before separation (Tab 2).",
         "setting_SILENCE_SKIP_MIN_DURATION_S_label": "Minimum silence to skip (s)",

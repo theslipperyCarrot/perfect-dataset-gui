@@ -562,7 +562,7 @@ def auto_select_file(processed_path: Path, progress_cb=None) -> dict:
     return analyze_file(processed_path, progress_cb=progress_cb, auto=True)
 
 
-def foreign_for_file(processed_name: str) -> list:
+def _speaker_foreign_for_file(processed_name: str) -> list:
     """Fremde Intervalle [(s, e), ...] einer Datei (Tab 3 und Export). Bestätigte
     Auswahl (manuell ODER automatisch) wird verwendet. Ist noch nichts bestätigt,
     aber eine Zielstimme gemerkt und SPEAKER_AUTO_APPLY = 1, wird die Auswahl
@@ -584,6 +584,16 @@ def foreign_for_file(processed_name: str) -> list:
         print(f"[speaker] Automatische Sprecher-Auswahl für {processed_name} fehlgeschlagen "
               f"({type(e).__name__}: {e}) — Datei bleibt unverändert.", flush=True)
     return []
+
+
+def foreign_for_file(processed_name: str) -> list:
+    """Auszulassende Intervalle einer Datei für Tab 3 und Export: fremde Sprecher
+    (Tab 2b) PLUS seit 0.31.0 Musik-Abschnitte ohne echte Pause
+    (modules/music_detect.py). Überlappendes wird zusammengefasst."""
+    from modules import music_detect
+    spk = _speaker_foreign_for_file(processed_name)
+    mus = music_detect.intervals_for_file(Path(config.PROCESSED_DIR) / processed_name)
+    return music_detect.merge_intervals(list(spk) + list(mus))
 
 
 def summarize(res: dict) -> str:

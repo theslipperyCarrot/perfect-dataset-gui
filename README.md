@@ -25,12 +25,16 @@ welcome.
 1. **Import** — Upload audio files (single, multiple, or a whole folder),
    automatic conversion to mono + a consistent sample rate.
 2. **Music/Noise Removal** — Separate out music/background noise, via
-   **Demucs** (`htdemucs_ft`, default, no extra install) or **UVR**
-   (`audio-separator`, BS-Roformer model, often cleaner but needs its own
-   server, see Installation below), with optional additional DeepFilterNet
+   **UVR** (`audio-separator`, BS-Roformer model, default since 0.31.0, cleaner but
+   needs its own server, see Installation below) or **Demucs** (`htdemucs_ft`,
+   no extra install; leaves more music in the speech track), with optional additional DeepFilterNet
    denoising and attenuation of breaths (detected with Respiro-en; setting
-   `BREATH_REDUCE_DB`, 20 dB by default, optionally replaced by room tone). Selectable: separate out music *or* discard sections containing
-   music entirely (higher dataset quality when separation is imperfect). A
+   `BREATH_REDUCE_DB`, 20 dB by default, optionally replaced by room tone). Step "Clean pauses" (0.31.0): music residue in speech pauses (20–30 dB below
+   speech by default) is overwritten with clean room tone from the same recording;
+   speech stays bit-identical. Sections without any real pause (≥3 s, typically
+   music) are detected and skipped in Tab 3 / the export like foreign speakers
+   (audio unchanged, see `[music]` log lines). Untick "separate" if a file is
+   known to contain no music. A
    cheap level-based pre-check skips longer stretches of pure silence
    (intro/outro/pauses ≥2s) before the actual separation, without shifting
    the timeline.
@@ -191,13 +195,16 @@ sind ausdrücklich willkommen.
 1. **Import** — Audiodateien (einzeln, mehrfach oder ganzer Ordner) hochladen,
    automatische Konvertierung auf Mono + einheitliche Samplerate.
 2. **Music/Noise Removal** — Musik/Hintergrundgeräusche heraustrennen, wahlweise
-   per **Demucs** (`htdemucs_ft`, Standard, keine Zusatzinstallation) oder
-   **UVR** (`audio-separator`, BS-Roformer-Modell, oft sauberer, braucht
-   eigenen Server, siehe Installation unten), optional zusätzliches
+   per **UVR** (`audio-separator`, BS-Roformer-Modell, seit 0.31.0 Standard, sauberer,
+   braucht eigenen Server, siehe Installation unten) oder **Demucs**
+   (`htdemucs_ft`, keine Zusatzinstallation; lässt mehr Musik in der Sprachspur), optional zusätzliches
    DeepFilterNet-Denoising und Absenkung von Atemzügen (Erkennung mit Respiro-en; Einstellung
-   `BREATH_REDUCE_DB`, standardmäßig 20 dB, optional Raumton-Ersatz). Wählbar: Musik heraustrennen *oder* Abschnitte
-   mit Musik komplett verwerfen (höhere Datensatz-Qualität bei unsauberer
-   Trennung). Eine günstige Pegel-Vorprüfung überspringt längere Strecken
+   `BREATH_REDUCE_DB`, standardmäßig 20 dB, optional Raumton-Ersatz). Schritt „Pausen säubern“ (0.31.0): Musikreste in Sprechpausen
+   (standardmäßig 20–30 dB unter der Sprache) werden mit sauberem Raumton aus
+   derselben Aufnahme überschrieben; die Sprache bleibt bit-identisch. Abschnitte
+   ganz ohne echte Pause (≥3 s, typisch Musik) werden erkannt und in Tab 3 / Export
+   wie fremde Sprecher ausgelassen (Audio unverändert, siehe Log-Zeilen `[music]`).
+   Ist sicher keine Musik enthalten, den Haken bei „Trennung“ entfernen. Eine günstige Pegel-Vorprüfung überspringt längere Strecken
    reiner Stille (Intro/Outro/Pausen ≥2s) vor der eigentlichen Trennung,
    ohne die Zeitachse zu verschieben.
    **2b. Sprecher wählen** (optional) — bei Aufnahmen mit mehreren Stimmen:

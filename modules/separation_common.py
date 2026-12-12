@@ -65,29 +65,6 @@ def _rms(audio: np.ndarray) -> float:
     return float(np.sqrt(np.mean(np.square(audio)))) if len(audio) else 0.0
 
 
-def _cut_music_sections(vocals: np.ndarray, music: np.ndarray, sr: int) -> tuple:
-    """Schneidet Zeitfenster heraus, in denen die Musik-Restenergie einen zu
-    hohen Anteil an der Gesamtenergie hat, statt die (evtl. unsaubere)
-    Trennung dort zu behalten. Gibt (gekürztes_audio, entfernter_anteil) zurück."""
-    window = max(1, int(settings.get("MUSIC_CUT_WINDOW_S") * sr))
-    energy_ratio = settings.get("MUSIC_CUT_ENERGY_RATIO")
-    n = len(vocals)
-    kept_chunks = []
-    cut_samples = 0
-    for start in range(0, n, window):
-        end = min(n, start + window)
-        v_rms = _rms(vocals[start:end])
-        m_rms = _rms(music[start:end])
-        ratio = m_rms / (v_rms + m_rms + 1e-9)
-        if ratio > energy_ratio:
-            cut_samples += (end - start)
-            continue
-        kept_chunks.append(vocals[start:end])
-    result = np.concatenate(kept_chunks) if kept_chunks else np.array([], dtype=np.float32)
-    cut_fraction = (cut_samples / n) if n else 0.0
-    return result, cut_fraction
-
-
 def find_active_regions(
     mono_audio: np.ndarray, sr: int,
     window_s: float = None,
@@ -245,28 +222,17 @@ def reassemble_from_active(
 def finalize_vocals(
     raw_path: Path, vocals_audio: np.ndarray, other_audio: np.ndarray, sr: int,
     target_sr: int = WORKING_SAMPLE_RATE, denoise: bool = True,
-    music_mode: str = "remove_music", pre_info: str = "", breath: bool = None,
+    pre_info: str = "", breath: bool = None, pausefill: bool = None,
 ) -> DemucsResult:
-    """Gemeinsamer Rest der Pipeline nach der reinen Trennung: Musik-Abschnitte
-    optional herausschneiden, Stille-Sicherheitschecks, optionales Denoising,
-    Resampling + finales Speichern nach PROCESSED_DIR. `other_audio` ist die
+    """Gemeinsamer Rest der Pipeline nach der reinen Trennung: Stille-Sicherheits-
+    checks, optionales Denoising, Resampling, Pausen säubern (Musikreste durch
+    Raumton ersetzen), Atemzüge, Musik-Erkennung (nur Log/Info) und finales
+    Speichern nach PROCESSED_DIR. `other_audio` ist die
     Summe aller Nicht-Vocals-Stems (bei Demucs: drums+bass+other, bei UVR:
     die eine "Instrumental"-Spur). `pre_info` wird der Info-Meldung
     vorangestellt (z.B. wie viel Prozent der Datei als Stille übersprungen
     wurde, siehe find_active_regions())."""
     info = pre_info
-
-    if music_mode == "cut_music_sections":
-        vocals_audio, cut_fraction = _cut_music_sections(vocals_audio, other_audio, sr)
-        if info:
-            info += "; "
-        info += f"{cut_fraction * 100:.0f}% wegen Musik herausgeschnitten"
-        if len(vocals_audio) == 0:
-            return DemucsResult(
-                str(raw_path), "", False,
-                "Nach dem Herausschneiden der Musik-Abschnitte blieb nichts übrig — "
-                "vermutlich ist die ganze Datei musikdominiert.",
-            )
 
     rms_after_separation = _rms(vocals_audio)
     if rms_after_separation < SILENCE_RMS_THRESHOLD:
@@ -304,9 +270,24 @@ def finalize_vocals(
             np.asarray(vocals_audio, dtype=np.float32), orig_sr=sr, target_sr=target_sr,
         )
 
+    # Pausen säubern (seit 0.31.0): Musikreste in Sprechpausen (typisch 20-30 dB
+    # unter der Sprache) durch sauberen Raumton aus derselben Aufnahme ersetzen.
+    if pausefill is not False:
+        from modules import pause_fill
+        vocals_audio = np.asarray(vocals_audio, dtype=np.float32)
+        vocals_audio, n_pf, pf_s, pf_info = pause_fill.fill_pauses(vocals_audio, target_sr)
+        lvl = pf_info.get("level_db")
+        if n_pf:
+            print(f"[pausefill] {raw_path.name}: {n_pf} Pause(n) ({pf_s:.1f}s) durch Raumton ersetzt; "
+                  f"Sprechpegel {lvl:.0f} dB, Raumton {pf_info['tone_db']:.0f} dB", flush=True)
+            if info:
+                info += "; "
+            info += f"{n_pf} Pausen ({pf_s:.0f}s) mit Raumton gesäubert"
+        else:
+            print(f"[pausefill] {raw_path.name}: nichts ersetzt ({pf_info.get('reason') or 'keine Pause betroffen'})", flush=True)
+
     # Optional (BREATH_REDUCE_DB > 0): Atemzüge erkennen (Respiro-en) und leise
     # ziehen / durch Raumton ersetzen — NACH dem Resampling, auf dem Endformat.
-    from modules import settings
     atten_db = settings.get("BREATH_REDUCE_DB")
     if breath is True and atten_db <= 0:
         atten_db = 20.0  # in Tab 2 ausdrücklich angehakt, Einstellung steht auf 0 -> Richtwert
@@ -328,6 +309,22 @@ def finalize_vocals(
             info += "; "
         info += (f"{n_br} Atemzüge ({br_s:.0f}s) durch Raumton ersetzt" if mode == "Raumton"
                  else f"{n_br} Atemzüge ({br_s:.0f}s) um {atten_db:.0f} dB abgesenkt")
+
+    # Musik-Erkennung (seit 0.31.0): nur Log/Info. Das Audio bleibt unverändert; die
+    # Abschnitte werden in Tab 3 und im Export wie fremde Sprecher ausgelassen.
+    try:
+        from modules import music_detect
+        res_m = music_detect.detect(np.asarray(vocals_audio, dtype=np.float32), target_sr) \
+            if int(settings.get("MUSIC_DETECT_ENABLED")) == 1 else None
+        if res_m is not None:
+            music_detect.describe(raw_path.name, res_m)
+            if res_m["intervals"]:
+                tot = sum(e - s for s, e in res_m["intervals"])
+                if info:
+                    info += "; "
+                info += f"{len(res_m['intervals'])} Musik-Abschnitt(e) ({tot:.0f}s) werden in Tab 3 ausgelassen"
+    except Exception as e:
+        print(f"[music] {raw_path.name}: Erkennung fehlgeschlagen ({type(e).__name__}: {e})", flush=True)
 
     target_path = PROCESSED_DIR / f"{raw_path.stem}.wav"
     sf.write(str(target_path), vocals_audio, target_sr, subtype="PCM_16")

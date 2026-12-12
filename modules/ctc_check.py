@@ -163,8 +163,10 @@ def decode_extra(decoded, expected_text: str) -> dict:
     res["ok"] = True
     first, last = blocks[0], blocks[-1]
     toks = expected_text.split()
-    lead_has_digit = bool(toks) and any(c.isdigit() for c in toks[0])
-    tail_has_digit = bool(toks) and any(c.isdigit() for c in toks[-1])
+    # 0.31.0: Ziffern in den ersten/letzten 3 Wörtern (z.B. "8.45 Uhr.") -> ausgesprochene
+    # Zahl ist länger als die Ziffernfolge, der Längenvergleich wäre ein Fehlalarm.
+    lead_has_digit = any(c.isdigit() for tok in toks[:3] for c in tok)
+    tail_has_digit = any(c.isdigit() for tok in toks[-3:] for c in tok)
     extra_lead = max(0, first.a - first.b)
     a_end, b_end = last.a + last.size, last.b + last.size
     extra_tail = max(0, (len(A) - a_end) - (len(B) - b_end))

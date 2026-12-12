@@ -1079,7 +1079,7 @@ def process_file(processed_path: Path, device: str = "cuda", language: str = WHI
     if foreign:
         n_before = len(words)
         words, hard_after = _drop_foreign_words(words, foreign)
-        print(f"[segment] {processed_path.name}: Sprecher-Auswahl aktiv: {len(foreign)} fremde Abschnitt(e) "
+        print(f"[segment] {processed_path.name}: Auslassen aktiv (fremde Sprecher/Musik): {len(foreign)} Abschnitt(e) "
               f"({sum(e - s for s, e in foreign):.1f} s), {n_before - len(words)} Wort/Wörter entfallen, "
               f"{len(hard_after)} erzwungene Trennstelle(n)", flush=True)
         if not words:

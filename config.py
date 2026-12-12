@@ -20,7 +20,7 @@ from pathlib import Path
 # Semantisch: <1.0.0 solange kein vollständiger Echtdurchlauf (alle 5 Tabs,
 # echtes Audio) bestätigt wurde. Wird in Snapshot-Namen mit eingebettet,
 # siehe modules/snapshot.py, und im GUI-Header angezeigt.
-PROJECT_VERSION = "0.30.1"
+PROJECT_VERSION = "0.31.0"
 
 # --- Verzeichnisstruktur ---
 BASE_DIR = Path(__file__).resolve().parent
@@ -72,11 +72,22 @@ SEPARATOR_MODEL = "model_bs_roformer_ep_317_sdr_12.9755.ckpt"
 NISQA_MOS_RED_THRESHOLD = 2.5   # NISQA-Skala 1-5: darunter = rot markiert
 ASR_CONFIDENCE_RED_THRESHOLD = 0.6  # whisperX-Wortkonfidenz 0-1: darunter = rot markiert
 
-# --- Musik-Behandlung (Tab 2) ---
-# Alternative zur reinen Trennung: Abschnitte mit zu viel Musik-Restenergie
-# komplett herausschneiden statt die (evtl. unsaubere) Trennung zu behalten.
-MUSIC_CUT_WINDOW_S = 1.0          # Analyse-Fenstergröße in Sekunden
-MUSIC_CUT_ENERGY_RATIO = 0.3      # Anteil Musik-Energie an Gesamtenergie, ab dem ein Fenster rausfliegt
+# --- Musik-Reste (seit 0.31.0; ersetzt den Modus "Musik herausschneiden") ---
+# Erkennung in der fertigen Sprachspur: ein Abschnitt ohne echte Pause (Pegel
+# fällt nie MUSIC_DETECT_DIP_S lang unter Sprechpegel - FLOOR_REL_DB) und
+# mindestens MUSIC_DETECT_MIN_S lang gilt als Musik. Wird in Tab 3/Export wie
+# ein fremder Sprecher ausgelassen; das Audio bleibt unverändert. NICHT
+# kalibriert — die Logzeilen "[music] ..." zeigen Pegel und Schwelle je Datei.
+MUSIC_DETECT_ENABLED = 1
+MUSIC_DETECT_FLOOR_REL_DB = 18.0  # Pegel muss unter (Sprechpegel - X dB) fallen, sonst "keine Pause"
+MUSIC_DETECT_MIN_S = 3.0          # so lange ohne echte Pause = Musik
+MUSIC_DETECT_DIP_S = 0.08         # so kurz darf ein Einbruch sein und zählt trotzdem als Pause
+
+# Musikreste in Sprechpausen durch Raumton ersetzen (Tab 2, Schritt "Pausen säubern").
+PAUSEFILL_REL_DB = 20.0           # Pause = Pegel unter Sprechpegel - X dB
+PAUSEFILL_CLEAN_DB = 30.0         # Pausen unter Sprechpegel - X dB sind schon sauber -> unberührt
+PAUSEFILL_MIN_PAUSE_S = 0.25      # kürzere Pausen werden nicht angefasst
+PAUSEFILL_MARGIN_S = 0.10         # Rand an beiden Pausenseiten bleibt unverändert (Wortenden)
 
 # --- Stille-Vorprüfung vor Music/Noise Removal (Tab 2) ---
 # Läuft VOR der eigentlichen (teuren) Trennung: reine, längere Stille-
