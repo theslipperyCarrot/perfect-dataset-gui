@@ -285,6 +285,11 @@ def _log_auto(name: str, res: dict):
     print(f"[speaker] AUTO {name}: Ähnlichkeit zur Zielstimme je Gruppe [{sims}] (Schwelle {target_min_sim():.2f}) -> "
           f"Zielgruppe(n) {[k + 1 for k in res.get('target', [])] or 'KEINE'}; "
           f"fremd: {len(fo)} Abschnitt(e), {sum(e - s for s, e in fo):.1f} s", flush=True)
+    if res.get("window_sim_p5_p50"):
+        p5, p50 = res["window_sim_p5_p50"]
+        print(f"[speaker] AUTO {name}: Fenster-Prüfung: {res.get('refined_windows', 0)} Fenster der Zielgruppe(n) unter "
+              f"{float(settings.get('SPEAKER_WINDOW_MIN_SIM')):.2f} als fremd gewertet (Ähnlichkeit der Zielfenster: "
+              f"5%-Wert {p5:.2f}, Median {p50:.2f})", flush=True)
     if cl and not res.get("target"):
         best = max((c["sim_to_target"] for c in cl if c.get("sim_to_target") is not None), default=None)
         print(f"[speaker] WARNUNG {name}: keine Gruppe passt zur Zielstimme (beste Ähnlichkeit "
@@ -384,6 +389,7 @@ def analyze_file(processed_path: Path, progress_cb=None, auto: bool = False) -> 
     print(f"[speaker] {processed_path.name}: {k_count} Stimm-Gruppe(n): "
           + ", ".join(f"{c['id'] + 1}: {c['duration_s']:.0f} s" for c in clusters), flush=True)
     if auto:
+        result = refine_target_windows(processed_path, result)
         _log_auto(processed_path.name, result)
     return result
 
@@ -481,6 +487,52 @@ def load_target_centroid():
         return None
 
 
+def refine_target_windows(processed_path: Path, res: dict) -> dict:
+    """Prüfung PRO FENSTER (seit 0.30.1): Eine Gruppe aus mehreren Stimmen hat
+    einen verwässerten Mittelwert (Praxistest 0.30.0: Zielgruppe mit Ähnlichkeit
+    0.66/0.73 statt ~0.9, dort steckten fremde Stimmen drin). Fenster der Zielgruppen,
+    deren (über 5 Fenster geglättete) Ähnlichkeit zur Zielstimme unter
+    SPEAKER_WINDOW_MIN_SIM liegt, werden zusätzlich als fremd gewertet. 0 = aus.
+    Rechnet immer von den gespeicherten Originalgruppen (idempotent)."""
+    try:
+        min_sim = float(settings.get("SPEAKER_WINDOW_MIN_SIM"))
+    except Exception:
+        min_sim = 0.0
+    ref = load_target_centroid()
+    stem = processed_path.stem
+    _, np_path, _ = _paths(stem)
+    if min_sim <= 0 or ref is None or not res.get("target") or not np_path.exists():
+        return res
+    from scipy.ndimage import median_filter
+    data = np.load(np_path)
+    starts, labels, emb = data["starts"], data["labels"], data["emb"]
+    if len(labels) < 5:
+        return res
+    sims = emb @ ref
+    sm = median_filter(sims, size=5, mode="nearest")
+    tmask = np.isin(labels, res["target"])
+    bad = tmask & (sm < min_sim)
+    win_s = float(res.get("window_s", settings.get("SPEAKER_WINDOW_S")))
+    hop_s = float(res.get("hop_s", settings.get("SPEAKER_HOP_S")))
+    if tmask.any():
+        q = np.percentile(sims[tmask], [5, 50])
+        res["window_sim_p5_p50"] = [round(float(q[0]), 3), round(float(q[1]), 3)]
+    res["refined_windows"] = int(bad.sum())
+    new_labels = labels.copy()
+    new_labels[bad] = int(len(res["clusters"]))   # zusätzliche "Rest"-Gruppe (nur intern)
+    audio = load_audio_16k(processed_path)
+    total = len(audio) / SR
+    _st, _frac, env_db, hop_t, thr = make_windows(audio, win_s, hop_s)
+    segs = labels_to_segments(starts, new_labels, win_s, total)
+    segs = merge_adjacent(snap_changes(segs, env_db, hop_t, thr))
+    res["segments"] = [[round(a, 3), round(b, 3), int(k)] for a, b, k in segs]
+    res["foreign"] = compute_foreign(res["segments"], res["target"])
+    jp, _, _ = _paths(stem)
+    with open(jp, "w", encoding="utf-8") as fh:
+        json.dump(res, fh, ensure_ascii=False, indent=2)
+    return res
+
+
 def auto_select_file(processed_path: Path, progress_cb=None) -> dict:
     """Wählt für eine Datei die Zielgruppen automatisch (Ähnlichkeit zur gemerkten
     Zielstimme >= SPEAKER_TARGET_MIN_SIM) und bestätigt sie. Eine bereits
@@ -504,6 +556,7 @@ def auto_select_file(processed_path: Path, progress_cb=None) -> dict:
         res["confirmed"], res["auto"] = True, True
         with open(jp, "w", encoding="utf-8") as fh:
             json.dump(res, fh, ensure_ascii=False, indent=2)
+        res = refine_target_windows(processed_path, res)
         _log_auto(processed_path.name, res)
         return res
     return analyze_file(processed_path, progress_cb=progress_cb, auto=True)

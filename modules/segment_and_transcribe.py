@@ -505,14 +505,35 @@ def _find_start_pause(ctx: _BoundaryCtx, r_start: float):
     return max(cands, key=lambda p: p[1])
 
 
+# Zwischenstück: liegen zwischen Ende der Pause nach Wort k und Anfang der Pause vor
+# Wort k+1 mindestens so viele Sekunden nicht transkribiertes Audio (z.B. Jingle-
+# Reste der Musik-Trennung), ist das eine sichere Trennstelle (0.30.1).
+_INTERLUDE_MIN_S = 0.5
+# Meldet whisperX zwischen zwei Wörtern eine Lücke ab dieser Länge, liegt dort
+# keine Sprache (Ausrichtung findet keine Zeichen) -> sichere Trennstelle (0.30.1).
+_LONG_WX_GAP_S = 1.0
+
+
 def _acoustic_gap(ctx: _BoundaryCtx, words: list[dict], k: int) -> float:
     """Länge der echten Pause (s) an der Naht zwischen Wort k und k+1, 0 = keine
-    (Ende des linken und Anfang des rechten Worts müssen an DERSELBEN Pause hängen)."""
+    (Ende des linken und Anfang des rechten Worts müssen an DERSELBEN Pause hängen).
+
+    Seit 0.30.1 zusätzlich: liegt dazwischen nicht transkribiertes Audio (zwei
+    verschiedene Pausen mit >= 0.5 s Abstand, oder whisperX-Lücke >= 1 s), zählt
+    die Stelle ebenfalls als Pause. Praxistest 0.30.0: Nach dem Anreißer-Satz
+    folgte Jingle-Rest und dann „Hallo,“; weil dort keine EINE gemeinsame Pause
+    gefunden wurde, galt das Satzende nicht als Trennstelle und „Hallo,“ klebte
+    am vorherigen Clip."""
     w, nxt = words[k], words[k + 1]
     ep = _find_end_pause(ctx, w["end"], max(w["end"] - w["start"], _MIN_WORD_DUR_S))
     sp = _find_start_pause(ctx, nxt["start"])
     if ep is not None and sp is not None and ep == sp:
         return ep[1] - ep[0]
+    if ep is not None and sp is not None and sp[0] - ep[1] >= _INTERLUDE_MIN_S:
+        return max(ep[1] - ep[0], sp[1] - sp[0])
+    if nxt["start"] - w["end"] >= _LONG_WX_GAP_S:
+        known = [q[1] - q[0] for q in (ep, sp) if q is not None]
+        return max(known + [0.3])
     return 0.0
 
 
