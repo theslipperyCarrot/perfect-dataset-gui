@@ -122,7 +122,7 @@ def _separate_all(raw_path: Path, timeout: float = 600.0) -> tuple:
 
 def process_file(
     raw_path: Path, target_sr: int = WORKING_SAMPLE_RATE, denoise: bool = True,
-    separate: bool = True, breath: bool = None, pausefill: bool = None,
+    music_mode: str = "remove_music", separate: bool = True, breath: bool = None, pausefill: bool = None,
 ) -> DemucsResult:
     """Eine Datei trennen (optional), säubern und nach PROCESSED_DIR speichern."""
     try:
@@ -135,7 +135,7 @@ def process_file(
         pre_info = f"{skip_fraction * 100:.0f}% als Stille übersprungen" if skip_fraction > 0.01 else ""
         return finalize_vocals(
             raw_path, vocals_audio, other_audio, sr,
-            target_sr=target_sr, denoise=denoise, pre_info=pre_info, breath=breath, pausefill=pausefill,
+            target_sr=target_sr, denoise=denoise, music_mode=music_mode, pre_info=pre_info, breath=breath, pausefill=pausefill,
         )
     except requests.exceptions.ConnectionError:
         print(f"[tab2] {raw_path.name}: FEHLER — separator_server nicht erreichbar", flush=True)
@@ -151,7 +151,7 @@ def process_file(
 
 def process_files(
     raw_paths: list, target_sr: int = WORKING_SAMPLE_RATE, denoise: bool = True,
-    progress_cb=None, separate: bool = True, breath: bool = None, pausefill: bool = None,
+    progress_cb=None, music_mode: str = "remove_music", separate: bool = True, breath: bool = None, pausefill: bool = None,
 ) -> list:
     """progress_cb(index_1_based, total, filename) wird nach jeder Datei aufgerufen,
     damit die GUI einen Fortschrittsbalken anzeigen kann."""
@@ -160,7 +160,7 @@ def process_files(
     from modules.denoise import free_gpu_servers
     for i, p in enumerate(raw_paths, start=1):
         free_gpu_servers()  # 0.28.3: vor jeder Datei VRAM der Hilfsserver freigeben
-        results.append(process_file(p, target_sr=target_sr, denoise=denoise,
+        results.append(process_file(p, target_sr=target_sr, denoise=denoise, music_mode=music_mode,
                                         separate=separate, breath=breath, pausefill=pausefill))
         if progress_cb:
             progress_cb(i, total, p.name)

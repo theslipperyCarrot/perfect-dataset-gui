@@ -31,10 +31,11 @@ welcome.
    denoising and attenuation of breaths (detected with Respiro-en; setting
    `BREATH_REDUCE_DB`, 20 dB by default, optionally replaced by room tone). Step "Clean pauses" (0.31.0): music residue in speech pauses (20–30 dB below
    speech by default) is overwritten with clean room tone from the same recording;
-   speech stays bit-identical. Sections without any real pause (≥3 s, typically
-   music) are detected and skipped in Tab 3 / the export like foreign speakers
-   (audio unchanged, see `[music]` log lines). Untick "separate" if a file is
-   known to contain no music. A
+   speech stays bit-identical. Two ways to handle music (0.31.2): **remove music** (the engine
+   separates it out, speech is kept) or **cut out music** (the engine only
+   measures where music is; the original is output and those places — music
+   *and* speech there — are skipped in Tab 3 / the export; not calibrated, see
+   `[music]` log lines). A
    cheap level-based pre-check skips longer stretches of pure silence
    (intro/outro/pauses ≥2s) before the actual separation, without shifting
    the timeline.
@@ -201,10 +202,11 @@ sind ausdrücklich willkommen.
    DeepFilterNet-Denoising und Absenkung von Atemzügen (Erkennung mit Respiro-en; Einstellung
    `BREATH_REDUCE_DB`, standardmäßig 20 dB, optional Raumton-Ersatz). Schritt „Pausen säubern“ (0.31.0): Musikreste in Sprechpausen
    (standardmäßig 20–30 dB unter der Sprache) werden mit sauberem Raumton aus
-   derselben Aufnahme überschrieben; die Sprache bleibt bit-identisch. Abschnitte
-   ganz ohne echte Pause (≥3 s, typisch Musik) werden erkannt und in Tab 3 / Export
-   wie fremde Sprecher ausgelassen (Audio unverändert, siehe Log-Zeilen `[music]`).
-   Ist sicher keine Musik enthalten, den Haken bei „Trennung“ entfernen. Eine günstige Pegel-Vorprüfung überspringt längere Strecken
+   derselben Aufnahme überschrieben; die Sprache bleibt bit-identisch. Zwei Wege für Musik (0.31.2): **herausrechnen** (die Engine
+   trennt sie heraus, Sprache bleibt erhalten) oder **herausschneiden** (die Engine
+   misst nur, wo Musik ist; ausgegeben wird das Original, und diese Stellen — Musik
+   *und* Sprache dort — entfallen in Tab 3 / Export; nicht kalibriert, siehe
+   Log-Zeilen `[music]`). Eine günstige Pegel-Vorprüfung überspringt längere Strecken
    reiner Stille (Intro/Outro/Pausen ≥2s) vor der eigentlichen Trennung,
    ohne die Zeitachse zu verschieben.
    **2b. Sprecher wählen** (optional) — bei Aufnahmen mit mehreren Stimmen:

@@ -185,7 +185,7 @@ def _processed_table_rows():
     return [[i + 1, f.name, False] for i, f in enumerate(files)]
 
 
-def handle_demucs_run(steps, engine, progress=gr.Progress()):
+def handle_demucs_run(steps, engine, music_mode, progress=gr.Progress()):
     raw_files = list_raw_files()
     if not raw_files:
         return "-", _processed_table_rows()
@@ -195,9 +195,12 @@ def handle_demucs_run(steps, engine, progress=gr.Progress()):
         return "Kein Schritt ausgewählt — bitte mindestens einen Haken setzen.", _processed_table_rows()
     do_separate, do_denoise, do_breath = "separate" in steps, "denoise" in steps, "breath" in steps
     do_pausefill = "pausefill" in steps
+    if music_mode == "cut_music_sections" and not do_separate:
+        do_separate = True
+        print("[tab2] Hinweis: „Musik herausschneiden“ braucht die Trenn-Engine als Messgerät — Trennung wird für die Messung ausgeführt.", flush=True)
     print(f"[tab2] Schritte: Trennung={'ja' if do_separate else 'nein'} ({engine}), "
           f"Denoise={'ja' if do_denoise else 'nein'}, Pausen säubern={'ja' if do_pausefill else 'nein'}, "
-          f"Atem={'ja' if do_breath else 'nein'}", flush=True)
+          f"Atem={'ja' if do_breath else 'nein'}, Musik={'herausschneiden' if music_mode == 'cut_music_sections' else 'herausrechnen'}", flush=True)
     progress(0, desc="...")
 
     state = {"i": 1, "total": len(raw_files)}
@@ -214,7 +217,7 @@ def handle_demucs_run(steps, engine, progress=gr.Progress()):
     set_stage_callback(_stage)
     try:
         results = process_fn(
-            raw_files, denoise=do_denoise, progress_cb=_cb,
+            raw_files, denoise=do_denoise, music_mode=music_mode, progress_cb=_cb,
             separate=do_separate, breath=do_breath, pausefill=do_pausefill,
         )
     finally:
@@ -870,6 +873,24 @@ def reg(component, kind, key):
     return component
 
 
+def _nav_row(prev_id, next_id):
+    """Zurück/Weiter ganz unten in jedem Tab (0.31.1): links Zurück, rechts Weiter."""
+    with gr.Row():
+        if prev_id:
+            b = gr.Button(t(DEFAULT_LANG, "nav_back"), scale=0, min_width=160)
+            reg(b, "value", "nav_back")
+            b.click(fn=lambda: gr.update(selected=prev_id), inputs=[], outputs=[main_tabs]).then(
+                fn=None, inputs=None, outputs=None, js="() => window.scrollTo({top: 0, behavior: 'smooth'})")
+        else:
+            gr.HTML("")
+        if next_id:
+            gr.HTML("")
+            b = gr.Button(t(DEFAULT_LANG, "nav_next"), scale=0, min_width=160, variant="primary")
+            reg(b, "value", "nav_next")
+            b.click(fn=lambda: gr.update(selected=next_id), inputs=[], outputs=[main_tabs]).then(
+                fn=None, inputs=None, outputs=None, js="() => window.scrollTo({top: 0, behavior: 'smooth'})")
+
+
 with gr.Blocks(title="Perfect Dataset GUI") as demo:
     gr.Markdown(f"# 🎙️ Perfect Dataset GUI `v{PROJECT_VERSION}`")
     subtitle_md = gr.Markdown(t(DEFAULT_LANG, "app_subtitle"))
@@ -887,8 +908,8 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
     )
     reg(language_dropdown, "label", "language_label")
 
-    with gr.Tabs():
-        with gr.TabItem(t(DEFAULT_LANG, "tab1_title")) as tab1:
+    with gr.Tabs() as main_tabs:
+        with gr.TabItem(t(DEFAULT_LANG, "tab1_title"), id="tab1") as tab1:
             reg(tab1, "label", "tab1_title")
             tab1_desc_md = gr.Markdown(t(DEFAULT_LANG, "tab1_desc", sr=WORKING_SAMPLE_RATE))
             reg(tab1_desc_md, "tab1_desc", None)
@@ -921,10 +942,17 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
             raw_refresh_btn.click(fn=handle_raw_refresh, inputs=[], outputs=[raw_table])
             raw_save_btn.click(fn=handle_raw_save, inputs=[raw_table], outputs=[import_log, raw_table])
 
-        with gr.TabItem(t(DEFAULT_LANG, "tab2_title")) as tab2:
+            _nav_row(None, "tab2")
+
+        with gr.TabItem(t(DEFAULT_LANG, "tab2_title"), id="tab2") as tab2:
             reg(tab2, "label", "tab2_title")
             tab2_desc_md = gr.Markdown(t(DEFAULT_LANG, "tab2_desc"))
             reg(tab2_desc_md, "value", "tab2_desc")
+            steps_group = gr.CheckboxGroup(
+                choices=_steps_choices(DEFAULT_LANG), value=["separate", "denoise", "pausefill", "breath"],
+                label=t(DEFAULT_LANG, "steps_label"), info=t(DEFAULT_LANG, "steps_info"),
+            )
+            reg(steps_group, "label", "steps_label"); reg(steps_group, "info", "steps_info"); reg(steps_group, "steps_choices", None)
             engine_radio = gr.Radio(
                 [(t(DEFAULT_LANG, "engine_opt_demucs"), "demucs"),
                  (t(DEFAULT_LANG, "engine_opt_uvr"), "uvr")],
@@ -932,11 +960,13 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                 info=t(DEFAULT_LANG, "engine_info"),
             )
             reg(engine_radio, "label", "engine_label"); reg(engine_radio, "info", "engine_info"); reg(engine_radio, "engine_choices", None)
-            steps_group = gr.CheckboxGroup(
-                choices=_steps_choices(DEFAULT_LANG), value=["separate", "denoise", "pausefill", "breath"],
-                label=t(DEFAULT_LANG, "steps_label"), info=t(DEFAULT_LANG, "steps_info"),
+            music_mode_radio = gr.Radio(
+                [(t(DEFAULT_LANG, "music_mode_opt1"), "remove_music"),
+                 (t(DEFAULT_LANG, "music_mode_opt2"), "cut_music_sections")],
+                value="remove_music", label=t(DEFAULT_LANG, "music_mode_label"),
+                info=t(DEFAULT_LANG, "music_mode_info"),
             )
-            reg(steps_group, "label", "steps_label"); reg(steps_group, "info", "steps_info"); reg(steps_group, "steps_choices", None)
+            reg(music_mode_radio, "label", "music_mode_label"); reg(music_mode_radio, "info", "music_mode_info"); reg(music_mode_radio, "music_choices", None)
             demucs_btn = gr.Button(t(DEFAULT_LANG, "demucs_btn"), variant="primary")
             reg(demucs_btn, "value", "demucs_btn")
             demucs_log = gr.Textbox(label=t(DEFAULT_LANG, "log_label"), lines=8, interactive=False)
@@ -956,13 +986,15 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
             )
             reg(processed_table, "label", "processed_table_label"); reg(processed_table, "headers3", None)
             demucs_btn.click(
-                fn=handle_demucs_run, inputs=[steps_group, engine_radio],
+                fn=handle_demucs_run, inputs=[steps_group, engine_radio, music_mode_radio],
                 outputs=[demucs_log, processed_table],
             )
             processed_refresh_btn.click(fn=handle_processed_refresh, inputs=[], outputs=[processed_table])
             processed_save_btn.click(fn=handle_processed_save, inputs=[processed_table], outputs=[demucs_log, processed_table])
 
-        with gr.TabItem(t(DEFAULT_LANG, "tab2b_title")) as tab2b:
+            _nav_row("tab1", "tab2b")
+
+        with gr.TabItem(t(DEFAULT_LANG, "tab2b_title"), id="tab2b") as tab2b:
             reg(tab2b, "label", "tab2b_title")
             tab2b_desc_md = gr.Markdown(t(DEFAULT_LANG, "tab2b_desc"))
             reg(tab2b_desc_md, "value", "tab2b_desc")
@@ -973,8 +1005,6 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
             reg(speaker_file_dd, "label", "speaker_file_label")
             speaker_analyze_btn = gr.Button(t(DEFAULT_LANG, "speaker_analyze_btn"), variant="primary")
             reg(speaker_analyze_btn, "value", "speaker_analyze_btn")
-            speaker_auto_btn = gr.Button(t(DEFAULT_LANG, "speaker_auto_btn"))
-            reg(speaker_auto_btn, "value", "speaker_auto_btn")
             speaker_status = gr.Textbox(label=t(DEFAULT_LANG, "log_label"), lines=6, interactive=False)
             reg(speaker_status, "label", "log_label")
             speaker_slot_components = []
@@ -991,6 +1021,8 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                 speaker_checks.append(_cb)
             speaker_apply_btn = gr.Button(t(DEFAULT_LANG, "speaker_apply_btn"), variant="primary")
             reg(speaker_apply_btn, "value", "speaker_apply_btn")
+            speaker_auto_btn = gr.Button(t(DEFAULT_LANG, "speaker_auto_btn"))
+            reg(speaker_auto_btn, "value", "speaker_auto_btn")
             speaker_foreign_table = gr.Dataframe(
                 headers=[t(DEFAULT_LANG, "speaker_col_start"), t(DEFAULT_LANG, "speaker_col_end")],
                 datatype=["number", "number"], type="array", interactive=False,
@@ -1006,7 +1038,9 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                                     outputs=_speaker_outputs)
             tab2b.select(fn=handle_speaker_refresh, inputs=[], outputs=[speaker_file_dd])
 
-        with gr.TabItem(t(DEFAULT_LANG, "tab3_title")) as tab3:
+            _nav_row("tab2", "tab3")
+
+        with gr.TabItem(t(DEFAULT_LANG, "tab3_title"), id="tab3") as tab3:
             reg(tab3, "label", "tab3_title")
             tab3_desc_md = gr.Markdown(t(DEFAULT_LANG, "tab3_desc"))
             reg(tab3_desc_md, "value", "tab3_desc")
@@ -1031,7 +1065,9 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                 outputs=[segment_log],
             )
 
-        with gr.TabItem(t(DEFAULT_LANG, "tab4_title")) as tab4:
+            _nav_row("tab2b", "tab4")
+
+        with gr.TabItem(t(DEFAULT_LANG, "tab4_title"), id="tab4") as tab4:
             reg(tab4, "label", "tab4_title")
             tab4_desc_md = gr.Markdown(t(
                 DEFAULT_LANG, "tab4_desc",
@@ -1143,7 +1179,9 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                 outputs=[trim_status, review_entries, review_table],
             )
 
-        with gr.TabItem(t(DEFAULT_LANG, "tab5_title")) as tab5:
+            _nav_row("tab3", "tab5")
+
+        with gr.TabItem(t(DEFAULT_LANG, "tab5_title"), id="tab5") as tab5:
             reg(tab5, "label", "tab5_title")
             tab5_desc_md = gr.Markdown(t(
                 DEFAULT_LANG, "tab5_desc",
@@ -1229,7 +1267,9 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                 fn=lambda: _big_reset_run(False, ""), inputs=[], outputs=[big_reset_box, big_reset_status],
             ).then(fn=None, inputs=None, outputs=None, js=_RELOAD_JS)
 
-        with gr.TabItem(t(DEFAULT_LANG, "tab_settings_title")) as tab_settings:
+            _nav_row("tab4", None)
+
+        with gr.TabItem(t(DEFAULT_LANG, "tab_settings_title"), id="tab_settings") as tab_settings:
             reg(tab_settings, "label", "tab_settings_title")
             settings_desc_md = gr.Markdown(t(DEFAULT_LANG, "settings_desc"))
             reg(settings_desc_md, "value", "settings_desc")
@@ -1423,6 +1463,11 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                 ]))
             elif kind == "headers_speaker":
                 updates.append(gr.update(headers=[t(lang, "speaker_col_start"), t(lang, "speaker_col_end")]))
+            elif kind == "music_choices":
+                updates.append(gr.update(choices=[
+                    (t(lang, "music_mode_opt1"), "remove_music"),
+                    (t(lang, "music_mode_opt2"), "cut_music_sections"),
+                ]))
             elif kind == "steps_choices":
                 updates.append(gr.update(choices=_steps_choices(lang)))
             elif kind == "review_filter":

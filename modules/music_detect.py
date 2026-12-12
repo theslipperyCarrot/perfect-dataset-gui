@@ -1,87 +1,111 @@
 """
-Musik-Reste erkennen (seit 0.31.0) — ersetzt den alten Modus "Abschnitte mit
-Musik komplett herausschneiden".
+Modus "Musik herausschneiden" (Tab 2, seit 0.31.2).
 
-Warum neu: Der alte Modus verglich die Energie der "Musik-Spur" des Trenners mit
-der Sprachspur. Musik, die der Trenner in die Sprachspur durchlässt (genau das
-Problem), ist dort unsichtbar -> es blieb Sprache MIT Musik, nur die reinen
-Musikstellen fehlten. Außerdem wurde in Ein-Sekunden-Stücken ohne Rücksicht auf
-Wörter geschnitten und die Zeitachse verschoben.
+Zwei klar getrennte Wege im Tab 2:
+ * "Musik herausrechnen": die Trenn-Engine rechnet die Musik heraus, die Sprach-
+   spur bleibt erhalten (bisheriges Verhalten).
+ * "Musik herausschneiden": Die Engine läuft NUR als Messgerät. Ausgegeben wird das
+   ORIGINAL (ungetrennt, also ohne Trenn-Artefakte); Stellen mit Musik werden als
+   "verworfen" markiert und in Tab 3 sowie im Export wie fremde Sprecher
+   ausgelassen (Sprache UND Musik dort entfallen). Das Audio wird nicht zerschnitten,
+   die Zeitachse bleibt unverändert.
 
-Jetzt wird direkt in der FERTIGEN Sprachspur gemessen, ob sie sauber ist:
-Saubere Sprache hat immer wieder echte Pausen, in denen der Pegel weit unter
-den Sprechpegel fällt. Liegt unter Musik der Pegel dauerhaft hoch, gibt es
-"keine echte Pause" — das ist genau das Kriterium. Ein Abschnitt gilt als
-Musik, wenn er mindestens MUSIC_DETECT_MIN_S lang ist, ohne dass der Pegel auch
-nur MUSIC_DETECT_DIP_S lang unter (Sprechpegel - MUSIC_DETECT_FLOOR_REL_DB)
-fällt.
-
-Das Audio wird NICHT verändert. Die Abschnitte werden wie fremde Sprecher
-behandelt (speaker_select.foreign_for_file): Tab 3 lässt dort Wörter/Clips weg,
-der Export "ungeschnitten" lässt sie aus. Reine numpy-Funktionen.
+Erkennung (aus den beiden Stems der Engine, Fenster MUSIC_CUT_WINDOW_S):
+   Ein Fenster gilt als Musik, wenn die Nicht-Sprach-Spur
+     (a) mindestens MUSIC_CUT_ABS_DB unter dem Sprechpegel (90. Perzentil der Sprach-
+         spur) liegt oder lauter  -> nicht nur Raumrauschen, und
+     (b) höchstens MUSIC_CUT_REL_DB leiser ist als die Sprachspur im selben Fenster
+         -> Musik ist hörbar neben/über der Sprache, und
+     (c) mindestens MUSIC_CUT_FLOOR_DB über dem eigenen Ruhe-Boden der Nicht-Sprach-
+         spur dieser Datei (10. Perzentil) -> gleichmäßiges Raumrauschen zählt nie,
+         auch nicht in langen Sprechpausen.
+   Einzelne Fenster werden verbunden/ignoriert (MUSIC_CUT_MIN_S), Ränder um
+   MUSIC_CUT_PAD_S erweitert. Betrifft das mehr als MAX_FRACTION einer Datei, wird die
+   Erkennung als Fehlalarm verworfen (Warnung im Log, nichts wird ausgelassen).
+Die Ergebnisse stehen je Datei als JSON in data/current/music/.
 """
+import json
+from pathlib import Path
+
 import numpy as np
 
-from modules import pause_detect, settings
+import config
+from modules import settings
 
-_CACHE = {}
+MAX_FRACTION = 0.6
 
 
-def detect(audio: np.ndarray, sr: int, floor_rel_db: float = None, min_s: float = None,
-           dip_s: float = None, max_fraction: float = 0.6) -> dict:
-    """Gibt {'intervals': [(s, e), ...], 'level_db', 'floor_db', 'thr_db', 'dur',
-    'ignored': bool} zurück. `ignored` = Erkennung wurde verworfen, weil sie
-    über `max_fraction` der Datei betraf (vermutlich Fehlalarm, z.B. eine
-    Aufnahme ohne echte Pausen)."""
-    if floor_rel_db is None:
-        floor_rel_db = settings.get("MUSIC_DETECT_FLOOR_REL_DB")
-    if min_s is None:
-        min_s = settings.get("MUSIC_DETECT_MIN_S")
-    if dip_s is None:
-        dip_s = settings.get("MUSIC_DETECT_DIP_S")
-    audio = np.asarray(audio, dtype=np.float32)
-    if audio.ndim > 1:
-        audio = audio.mean(axis=1)
-    dur = len(audio) / float(sr) if sr else 0.0
-    out = {"intervals": [], "level_db": None, "floor_db": None, "thr_db": None, "dur": dur, "ignored": False}
-    if dur < min_s:
+def _music_dir() -> Path:
+    return Path(config.CURRENT_RUN_DIR) / "music"
+
+
+def _win_db(x: np.ndarray, n_win: int, win: int) -> np.ndarray:
+    out = np.full(n_win, -120.0)
+    for i in range(n_win):
+        seg = x[i * win:(i + 1) * win]
+        if len(seg):
+            out[i] = 20.0 * np.log10(np.sqrt(np.mean(np.square(seg))) + 1e-9)
+    return out
+
+
+def detect_from_stems(vocals: np.ndarray, other: np.ndarray, sr: int) -> dict:
+    """Gibt {'intervals', 'level_db', 'n_win', 'n_flag', 'median_other_db', 'dur',
+    'ignored'} zurück."""
+    win_s = settings.get("MUSIC_CUT_WINDOW_S")
+    abs_db = settings.get("MUSIC_CUT_ABS_DB")
+    rel_db = settings.get("MUSIC_CUT_REL_DB")
+    min_s = settings.get("MUSIC_CUT_MIN_S")
+    floor_db = settings.get("MUSIC_CUT_FLOOR_DB")
+    pad_s = settings.get("MUSIC_CUT_PAD_S")
+    v = np.asarray(vocals, dtype=np.float32)
+    o = np.asarray(other, dtype=np.float32)
+    if v.ndim > 1:
+        v = v.mean(axis=1)
+    if o.ndim > 1:
+        o = o.mean(axis=1)
+    n = min(len(v), len(o))
+    v, o = v[:n], o[:n]
+    dur = n / float(sr) if sr else 0.0
+    out = {"intervals": [], "level_db": None, "n_win": 0, "n_flag": 0, "median_other_db": None,
+           "dur": dur, "ignored": False}
+    win = max(1, int(win_s * sr))
+    n_win = int(np.ceil(n / win)) if n else 0
+    if n_win < 2:
         return out
-    env_db, hop_s = pause_detect.envelope_db(audio, sr)
-    level = float(np.percentile(env_db, 90))
-    floor = float(np.percentile(env_db, 3))
-    # Mindestens so weit über dem Rauschboden, damit eine rauscharme Datei
-    # nicht schon wegen normalen Wortlücken auffällt.
-    thr = max(level - floor_rel_db, floor + 15.0)
-    out.update(level_db=level, floor_db=floor, thr_db=thr)
-    below = env_db < thr
-    min_dip = max(1, int(round(dip_s / hop_s)))
-    # echte Einbrüche = Läufe unter der Schwelle von mindestens dip_s
-    dips = []
-    n = len(below)
-    i = 0
-    while i < n:
-        if below[i]:
+    vdb, odb = _win_db(v, n_win, win), _win_db(o, n_win, win)
+    level = float(np.percentile(vdb, 90))
+    floor_o = float(np.percentile(odb, 10))   # Ruhe-Boden der Nicht-Sprach-Spur dieser Datei
+    flag = (odb >= level - abs_db) & (odb >= vdb - rel_db) & (odb >= floor_o + floor_db)
+    out.update(level_db=level, n_win=n_win, n_flag=int(flag.sum()), median_other_db=float(np.median(odb)))
+    # Läufe bilden, Lücken <= 1 Fenster überbrücken, kurze Läufe verwerfen
+    runs, i = [], 0
+    while i < n_win:
+        if flag[i]:
             j = i
-            while j < n and below[j]:
+            while j < n_win and flag[j]:
                 j += 1
-            if j - i >= min_dip:
-                dips.append((i, j))
+            runs.append([i, j])
             i = j
         else:
             i += 1
-    edges = [0] + [x for d in dips for x in d] + [n]
-    # zwischen zwei Einbrüchen (und Dateianfang/-ende) liegen die Abschnitte ohne echte Pause
-    intervals = []
-    for k in range(0, len(edges) - 1, 2):
-        a, b = edges[k], edges[k + 1]
-        if (b - a) * hop_s >= min_s:
-            intervals.append((a * hop_s, min(b * hop_s, dur)))
-    total = sum(e - s for s, e in intervals)
-    if dur > 0 and total / dur > max_fraction:
+    merged = []
+    for a, b in runs:
+        if merged and a - merged[-1][1] <= 1:
+            merged[-1][1] = b
+        else:
+            merged.append([a, b])
+    ivs = []
+    for a, b in merged:
+        s, e = a * win_s, min(b * win_s, dur)
+        if e - s >= min_s:
+            ivs.append((max(0.0, s - pad_s), min(dur, e + pad_s)))
+    ivs = merge_intervals(ivs)
+    total = sum(e - s for s, e in ivs)
+    if dur > 0 and total / dur > MAX_FRACTION:
         out["ignored"] = True
-        out["ignored_intervals"] = intervals
+        out["ignored_intervals"] = ivs
         return out
-    out["intervals"] = intervals
+    out["intervals"] = ivs
     return out
 
 
@@ -96,49 +120,48 @@ def merge_intervals(ivs: list, gap: float = 0.0) -> list:
     return out
 
 
-def intervals_for_file(path, log: bool = False) -> list:
-    """Musik-Abschnitte einer verarbeiteten Datei (mit Cache je Datei/Änderungszeit/
-    Einstellungen). Gibt [] zurück, wenn die Erkennung ausgeschaltet ist."""
-    from pathlib import Path
-    import soundfile as sf
-    path = Path(path)
-    try:
-        if int(settings.get("MUSIC_DETECT_ENABLED")) != 1 or not path.exists():
-            return []
-        key = (str(path), path.stat().st_mtime_ns, settings.get("MUSIC_DETECT_FLOOR_REL_DB"),
-               settings.get("MUSIC_DETECT_MIN_S"), settings.get("MUSIC_DETECT_DIP_S"))
-        res = _CACHE.get(key)
-        if res is None:
-            audio, sr = sf.read(str(path))
-            res = detect(audio, sr)
-            _CACHE.clear()
-            _CACHE[key] = res
-            log = True
-        if log:
-            describe(path.name, res)
-        return list(res["intervals"])
-    except Exception as e:
-        print(f"[music] {path.name}: Erkennung fehlgeschlagen ({type(e).__name__}: {e}) — ignoriert", flush=True)
-        return []
-
-
 def describe(name: str, res: dict) -> str:
-    """Eine Logzeile je Datei (zur Kalibrierung der Schwellen)."""
+    """Eine Logzeile je Datei (Pegel und Ergebnis zur Kalibrierung)."""
     if res.get("level_db") is None:
         line = f"[music] {name}: zu kurz für die Prüfung"
     else:
-        head = (f"Sprechpegel {res['level_db']:.0f} dB, Rauschboden {res['floor_db']:.0f} dB, "
-                f"Schwelle {res['thr_db']:.0f} dB")
+        head = (f"Sprechpegel {res['level_db']:.0f} dB, Nicht-Sprach-Spur im Median {res['median_other_db']:.0f} dB, "
+                f"{res['n_flag']}/{res['n_win']} Fenster mit Musik")
         if res.get("ignored"):
             iv = res.get("ignored_intervals", [])
-            line = (f"[music] {name}: {head}; WARNUNG: {len(iv)} Abschnitt(e) ohne echte Pause würden "
-                    f"{sum(e - s for s, e in iv) / max(res['dur'], 1e-9) * 100:.0f}% der Datei betreffen — "
-                    "als Fehlalarm verworfen, nichts wird ausgelassen")
+            line = (f"[music] {name}: {head}; WARNUNG: {sum(e - s for s, e in iv) / max(res['dur'], 1e-9) * 100:.0f}% "
+                    "der Datei wären betroffen — als Fehlalarm verworfen, nichts wird ausgelassen")
         else:
             iv = res["intervals"]
             lst = ", ".join(f"{a:.1f}-{b:.1f}" for a, b in iv[:40])
-            line = (f"[music] {name}: {head}; {len(iv)} Musik-Abschnitt(e) ohne echte Pause "
-                    f"({sum(e - s for s, e in iv):.1f} s)" + (f": {lst}" if iv else "")
-                    + (" …" if len(iv) > 40 else ""))
+            line = (f"[music] {name}: {head}; {len(iv)} Musik-Abschnitt(e) werden verworfen "
+                    f"({sum(e - s for s, e in iv):.1f} s)" + (f": {lst}" if iv else "") + (" …" if len(iv) > 40 else ""))
     print(line, flush=True)
     return line
+
+
+def save_cut(stem: str, intervals: list) -> None:
+    d = _music_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{stem}.json").write_text(json.dumps({"intervals": [[float(s), float(e)] for s, e in intervals]}),
+                                    encoding="utf-8")
+
+
+def clear_cut(stem: str) -> None:
+    p = _music_dir() / f"{stem}.json"
+    if p.exists():
+        p.unlink()
+
+
+def intervals_for_file(path) -> list:
+    """Verworfene Musik-Abschnitte einer verarbeiteten Datei (aus Tab 2 gespeichert).
+    Ohne gespeichertes Ergebnis (Modus 'herausrechnen') -> []."""
+    p = _music_dir() / f"{Path(path).stem}.json"
+    try:
+        if not p.exists():
+            return []
+        data = json.loads(p.read_text(encoding="utf-8"))
+        return [(float(s), float(e)) for s, e in data.get("intervals", [])]
+    except Exception as e:
+        print(f"[music] {p.name}: nicht lesbar ({type(e).__name__}: {e}) — ignoriert", flush=True)
+        return []

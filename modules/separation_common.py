@@ -222,7 +222,7 @@ def reassemble_from_active(
 def finalize_vocals(
     raw_path: Path, vocals_audio: np.ndarray, other_audio: np.ndarray, sr: int,
     target_sr: int = WORKING_SAMPLE_RATE, denoise: bool = True,
-    pre_info: str = "", breath: bool = None, pausefill: bool = None,
+    music_mode: str = "remove_music", pre_info: str = "", breath: bool = None, pausefill: bool = None,
 ) -> DemucsResult:
     """Gemeinsamer Rest der Pipeline nach der reinen Trennung: Stille-Sicherheits-
     checks, optionales Denoising, Resampling, Pausen säubern (Musikreste durch
@@ -233,6 +233,23 @@ def finalize_vocals(
     vorangestellt (z.B. wie viel Prozent der Datei als Stille übersprungen
     wurde, siehe find_active_regions())."""
     info = pre_info
+
+    # Modus "Musik herausschneiden" (0.31.2): Engine nur als Messgerät. Ausgegeben wird das
+    # ORIGINAL; Musik-Stellen werden verworfen (Tab 3/Export lassen sie aus).
+    from modules import music_detect
+    cut_intervals = []
+    if music_mode == "cut_music_sections":
+        res_m = music_detect.detect_from_stems(vocals_audio, other_audio, sr)
+        music_detect.describe(raw_path.name, res_m)
+        cut_intervals = res_m["intervals"]
+        orig, orig_sr = sf.read(str(raw_path))
+        if orig.ndim > 1:
+            orig = orig.mean(axis=1)
+        vocals_audio, sr = np.asarray(orig, dtype=np.float32), orig_sr
+        if info:
+            info += "; "
+        info += (f"{len(cut_intervals)} Musik-Abschnitt(e) ({sum(e - s for s, e in cut_intervals):.0f}s) verworfen"
+                 if not res_m["ignored"] else "Musik-Erkennung als Fehlalarm verworfen")
 
     rms_after_separation = _rms(vocals_audio)
     if rms_after_separation < SILENCE_RMS_THRESHOLD:
@@ -310,24 +327,15 @@ def finalize_vocals(
         info += (f"{n_br} Atemzüge ({br_s:.0f}s) durch Raumton ersetzt" if mode == "Raumton"
                  else f"{n_br} Atemzüge ({br_s:.0f}s) um {atten_db:.0f} dB abgesenkt")
 
-    # Musik-Erkennung (seit 0.31.0): nur Log/Info. Das Audio bleibt unverändert; die
-    # Abschnitte werden in Tab 3 und im Export wie fremde Sprecher ausgelassen.
-    try:
-        from modules import music_detect
-        res_m = music_detect.detect(np.asarray(vocals_audio, dtype=np.float32), target_sr) \
-            if int(settings.get("MUSIC_DETECT_ENABLED")) == 1 else None
-        if res_m is not None:
-            music_detect.describe(raw_path.name, res_m)
-            if res_m["intervals"]:
-                tot = sum(e - s for s, e in res_m["intervals"])
-                if info:
-                    info += "; "
-                info += f"{len(res_m['intervals'])} Musik-Abschnitt(e) ({tot:.0f}s) werden in Tab 3 ausgelassen"
-    except Exception as e:
-        print(f"[music] {raw_path.name}: Erkennung fehlgeschlagen ({type(e).__name__}: {e})", flush=True)
-
     target_path = PROCESSED_DIR / f"{raw_path.stem}.wav"
     sf.write(str(target_path), vocals_audio, target_sr, subtype="PCM_16")
+    try:
+        if music_mode == "cut_music_sections":
+            music_detect.save_cut(raw_path.stem, cut_intervals)
+        else:
+            music_detect.clear_cut(raw_path.stem)
+    except Exception as e:
+        print(f"[music] {raw_path.name}: Ergebnis nicht gespeichert ({type(e).__name__}: {e})", flush=True)
     log_stage(raw_path.name, "fertig gespeichert")
 
     return DemucsResult(str(raw_path), str(target_path), True, info=info)
