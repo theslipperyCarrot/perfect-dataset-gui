@@ -20,7 +20,7 @@ from pathlib import Path
 # Semantisch: <1.0.0 solange kein vollständiger Echtdurchlauf (alle 5 Tabs,
 # echtes Audio) bestätigt wurde. Wird in Snapshot-Namen mit eingebettet,
 # siehe modules/snapshot.py, und im GUI-Header angezeigt.
-PROJECT_VERSION = "0.31.3"
+PROJECT_VERSION = "0.32.0"
 
 # --- Verzeichnisstruktur ---
 BASE_DIR = Path(__file__).resolve().parent
@@ -292,6 +292,15 @@ SPEAKER_AUTO_APPLY = 1
 # SPEAKER_WINDOW_MIN_SIM (0.30.1): Prüfung pro Fenster — Fenster der Zielgruppe mit
 # geglätteter Ähnlichkeit unter diesem Wert gelten zusätzlich als fremd (0 = aus).
 SPEAKER_WINDOW_MIN_SIM = 0.40
+
+# --- One-Click-Dataset (seit 0.32.0) ---
+# ONECLICK_GOOD_MIN_SCORE: Round-Trip-Score, ab dem ein Clip in den Ordner "hochwertig" kommt
+# (darunter "zu_pruefen"). ONECLICK_MUSIC_TO_REVIEW: 1 = Clips mit ♪ (Musik im Original) kommen
+# immer nach "zu_pruefen". ONECLICK_RECLIP: 1 = Mangelhafte Clips werden automatisch neu geschnitten.
+# Erstwerte, nicht kalibriert.
+ONECLICK_GOOD_MIN_SCORE = 0.80
+ONECLICK_MUSIC_TO_REVIEW = 1
+ONECLICK_RECLIP = 1
 
 # --- CTC-Check (seit 0.28.0, läuft im Round-Trip-Knopf mit) ---
 # Erzwungene Ausrichtung des Transkripts (wav2vec2-CTC, dasselbe Modell wie

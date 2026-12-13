@@ -51,7 +51,7 @@ welcome.
    (at real pauses detected in the audio itself, since whisperX word times are
    often late; otherwise a shared cut at the quietest spot between directly
    adjoining words), with a short cosine fade at the edges.
-4. **Review** — (the round-trip check also flags extra audio at clip edges that is not in the transcript, e.g. a loud "ARD" followed by a long pause; "Re-cut poor clips" trims/re-cuts them; the round-trip button re-scores only red and changed clips, a second button re-scores all; column ♪ + filter show clips that had music in the original) All clips in one editable table: correct the transcript
+4. **Review** — (the round-trip check also flags extra audio at clip edges that is not in the transcript, e.g. a loud "ARD" followed by a long pause; "Re-cut poor clips" trims/re-cuts them; the round-trip button re-scores only red and changed clips, a second button re-scores all; column ♪ + filter show clips that had music in the original; button "Delete all clips with ♪") All clips in one editable table: correct the transcript
    directly, optional NISQA quality score + whisperX confidence (both
    highlighted red for poor values), delete individual clips. A display filter hides good clips (all / poor only / suspicious only), so that only the clips that need attention remain in a long list.
 5. **Export** — Creates a permanent folder `output/<speaker>_<date>_<time>/`
@@ -59,6 +59,15 @@ welcome.
    uncut version with the target speaker only, one WAV per source file),
    `RVC/` (WAV clips) and `XTTS/` (LJSpeech: `wavs/` + `metadata.csv`);
    clips are uniformly loudness-normalized (LUFS).
+
+**One-Click dataset (0.32.0)** — In Tab 1, enter the speaker name, upload the recordings and a
+short reference clip containing *only* the target voice (10–60 s), then press "⚡ Create
+one-click dataset". With the default settings (UVR, denoise, clean pauses, breaths, music removed by
+the engine) it runs automatically: clean → keep only the reference voice (Tab 2b skipped) → segment +
+transcribe → round-trip → automatic re-cut → export into **two folders**: `hochwertig/`
+(round-trip score ≥ `ONECLICK_GOOD_MIN_SCORE`, no ♪) and `zu_pruefen/` (with `pruefliste.csv` listing
+the reason per clip). The result also stays in Tab 4 for manual checks; "Export into two folders"
+in Tab 5 repeats the split export after corrections. Not calibrated — the thresholds are in Settings (group Export).
 
 Also included: a snapshot/restore system for the data state, a reset
 function, and automatic reset on exit.
@@ -222,7 +231,7 @@ sind ausdrücklich willkommen.
    verspätet sind; sonst gemeinsamer Schnitt an der leisesten Stelle zwischen
    direkt aneinandergrenzenden Wörtern), mit kurzem
    Cosinus-Fade an den Rändern.
-4. **Review** — (der Round-Trip-Check markiert zusätzlich Extra-Audio an den Clip-Rändern, das nicht im Transkript steht, z.B. ein lautes „ARD“ mit langer Pause dahinter; „Mangelhafte Clips neu schneiden“ trimmt/schneidet sie neu; der Round-Trip-Button bewertet nur rote und geänderte Clips neu, ein zweiter Button alle; Spalte ♪ + Filter zeigen Clips, die im Original Musik hatten) alle Clips in einer bearbeitbaren Tabelle: Transkript direkt
+4. **Review** — (der Round-Trip-Check markiert zusätzlich Extra-Audio an den Clip-Rändern, das nicht im Transkript steht, z.B. ein lautes „ARD“ mit langer Pause dahinter; „Mangelhafte Clips neu schneiden“ trimmt/schneidet sie neu; der Round-Trip-Button bewertet nur rote und geänderte Clips neu, ein zweiter Button alle; Spalte ♪ + Filter zeigen Clips, die im Original Musik hatten; Button „Alle Clips mit ♪ löschen“) alle Clips in einer bearbeitbaren Tabelle: Transkript direkt
    korrigieren, optional NISQA-Qualitätsbewertung + whisperX-Konfidenz
    (beide rot markiert bei schlechten Werten), einzelne Clips löschen. Ein Anzeige-Filter blendet gute Clips aus (alle / nur mangelhafte / nur auffällige), damit in langen Listen nur übrig bleibt, was Aufmerksamkeit braucht.
 5. **Export** — legt einen dauerhaften Ordner `output/<Sprecher>_<Datum>_<Zeit>/`
@@ -230,6 +239,15 @@ sind ausdrücklich willkommen.
    ungeschnittene Version nur mit der Zielstimme, eine WAV pro Quelldatei),
    `RVC/` (WAV-Clips) und `XTTS/` (LJSpeech: `wavs/` + `metadata.csv`);
    Clips einheitlich lautstärke-normalisiert (LUFS).
+
+**One-Click-Dataset (0.32.0)** — In Tab 1 den Sprecher-Namen eintragen, die Aufnahmen und einen
+kurzen Referenz-Clip mit *nur* der Zielstimme (10–60 s) hochladen und „⚡ One-Click-Dataset erzeugen“ drücken.
+Mit den Standard-Einstellungen (UVR, Denoise, Pausen säubern, Atem, Musik von der Engine herausgerechnet)
+läuft alles automatisch: bereinigen → nur die Referenz-Stimme behalten (Tab 2b entfällt) → segmentieren +
+transkribieren → Round-Trip → automatisch neu schneiden → Export in **zwei Ordner**: `hochwertig/`
+(Round-Trip-Score ≥ `ONECLICK_GOOD_MIN_SCORE`, kein ♪) und `zu_pruefen/` (mit `pruefliste.csv`, Grund je Clip).
+Das Ergebnis bleibt zur Nachkontrolle in Tab 4; „Export in zwei Ordner“ in Tab 5 wiederholt den geteilten
+Export nach Korrekturen. Nicht kalibriert — die Schwellen stehen in den Einstellungen (Gruppe Export).
 
 Dazu: Snapshot-/Restore-System für den Datenstand, Reset-Funktion,
 automatischer Reset beim Beenden.

@@ -80,6 +80,26 @@ STRINGS = {
         "review_col_music": "♪",
         "review_filter_music": "Nur Clips mit Musik im Original (♪)",
         "roundtrip_all_btn": "Alle Clips neu bewerten (auch grüne, unveränderte)",
+        "music_delete_btn": "🗑 Alle Clips mit ♪ löschen",
+        "oneclick_title": "⚡ One-Click-Dataset",
+        "oneclick_desc": (
+            "Aus Aufnahmen **ein fertiges Dataset mit einem Klick**: Lade oben die Aufnahmen hoch, nenne die Stimme "
+            "und lade einen **kurzen Clip nur mit der Zielstimme** (10–60 s, keine Musik, keine zweite Stimme) als Referenz hoch. "
+            "Dann läuft alles automatisch mit den Standard-Einstellungen: Audio bereinigen (UVR, Denoise, Pausen säubern, Atem) → "
+            "nur die Referenz-Stimme behalten (Tab 2b wird übersprungen) → Segmentieren + Transkribieren → Round-Trip → "
+            "automatisch neu schneiden → Export in **zwei Ordner**: `hochwertig/` und `zu_pruefen/` (mit `pruefliste.csv`). "
+            "Die Schwellen stehen im Tab Einstellungen (Gruppe Export). Ohne Referenz-Clip bleiben alle Stimmen erhalten."
+        ),
+        "reference_input_label": "Referenz-Stimme (Clip nur mit der Zielstimme)",
+        "oneclick_btn": "⚡ One-Click-Dataset erzeugen",
+        "oneclick_log_label": "One-Click-Protokoll",
+        "export_split_btn": "Export in zwei Ordner (hochwertig / zu prüfen)",
+        "setting_ONECLICK_GOOD_MIN_SCORE_label": "One-Click: Round-Trip-Score für „hochwertig“",
+        "setting_ONECLICK_GOOD_MIN_SCORE_info": "Clips mit mindestens diesem Round-Trip-Score kommen in den Ordner „hochwertig“, alle anderen nach „zu_pruefen“.",
+        "setting_ONECLICK_MUSIC_TO_REVIEW_label": "One-Click: Clips mit ♪ immer prüfen (1 = ja)",
+        "setting_ONECLICK_MUSIC_TO_REVIEW_info": "1 = Clips, die im Original Musik hatten, kommen immer nach „zu_pruefen“, auch bei gutem Score.",
+        "setting_ONECLICK_RECLIP_label": "One-Click: Mangelhafte Clips automatisch neu schneiden (1 = ja)",
+        "setting_ONECLICK_RECLIP_info": "1 = nach der Round-Trip-Prüfung läuft der automatische Neu-Zuschnitt (wie der Knopf in Tab 4).",
         "nav_back": "← Zurück",
         "nav_next": "Weiter →",
         "step_pausefill": "Pausen säubern (Musikreste durch Raumton ersetzen)",
@@ -195,7 +215,9 @@ STRINGS = {
             "(mit Peak-Limiting gegen Clipping), damit das Training nicht versehentlich "
             "Lautstärke-Schwankungen mitlernt.\n\n"
             "Clips ohne Text (z.B. nach dem Löschen des Transkripts im Review) "
-            "werden nur für RVC exportiert, nicht für XTTS."
+            "werden nur für RVC exportiert, nicht für XTTS.\n\n"
+            "**Export in zwei Ordner** teilt die Clips in `hochwertig/` und `zu_pruefen/` "
+            "(Schwellen in den Einstellungen, Gruppe Export) — das ist der Export des One-Click-Ablaufs aus Tab 1."
         ),
         "export_btn": "Export erstellen",
 
@@ -408,6 +430,26 @@ STRINGS = {
         "review_col_music": "♪",
         "review_filter_music": "Only clips that had music in the original (♪)",
         "roundtrip_all_btn": "Re-score all clips (also green, unchanged)",
+        "music_delete_btn": "🗑 Delete all clips with ♪",
+        "oneclick_title": "⚡ One-Click dataset",
+        "oneclick_desc": (
+            "Turn recordings into **a finished dataset with one click**: upload the recordings above, name the voice, "
+            "and upload a **short clip containing only the target voice** (10–60 s, no music, no second voice) as reference. "
+            "Everything then runs automatically with the default settings: clean audio (UVR, denoise, clean pauses, breaths) → "
+            "keep only the reference voice (Tab 2b is skipped) → segment + transcribe → round-trip → "
+            "automatic re-cut → export into **two folders**: `hochwertig/` (high quality) and `zu_pruefen/` (to review, with `pruefliste.csv`). "
+            "Thresholds are in the Settings tab (group Export). Without a reference clip all voices are kept."
+        ),
+        "reference_input_label": "Reference voice (clip with only the target voice)",
+        "oneclick_btn": "⚡ Create one-click dataset",
+        "oneclick_log_label": "One-click log",
+        "export_split_btn": "Export into two folders (high quality / to review)",
+        "setting_ONECLICK_GOOD_MIN_SCORE_label": "One-click: round-trip score for \"high quality\"",
+        "setting_ONECLICK_GOOD_MIN_SCORE_info": "Clips with at least this round-trip score go into the \"hochwertig\" folder, all others into \"zu_pruefen\".",
+        "setting_ONECLICK_MUSIC_TO_REVIEW_label": "One-click: always review clips with ♪ (1 = yes)",
+        "setting_ONECLICK_MUSIC_TO_REVIEW_info": "1 = clips that had music in the original always go to \"zu_pruefen\", even with a good score.",
+        "setting_ONECLICK_RECLIP_label": "One-click: automatically re-cut poor clips (1 = yes)",
+        "setting_ONECLICK_RECLIP_info": "1 = after the round-trip check the automatic re-cut runs (like the button in Tab 4).",
         "nav_back": "← Back",
         "nav_next": "Next →",
         "step_pausefill": "Clean pauses (replace music residue with room tone)",
@@ -520,7 +562,9 @@ STRINGS = {
             "(with peak limiting against clipping), so training doesn't "
             "accidentally pick up on loudness variation.\n\n"
             "Clips without text (e.g. after deleting the transcript in Review) "
-            "only get exported for RVC, not for XTTS."
+            "only get exported for RVC, not for XTTS.\n\n"
+            "**Export into two folders** splits the clips into `hochwertig/` and `zu_pruefen/` "
+            "(thresholds in Settings, group Export) — the same export the one-click run from Tab 1 uses."
         ),
         "export_btn": "Create export",
 

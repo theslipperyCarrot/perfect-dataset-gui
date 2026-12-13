@@ -23,7 +23,7 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 from config import OUTPUT_DIR, PROCESSED_DIR, PROJECT_VERSION
 from modules import settings, speaker_select
 from modules.segment_and_transcribe import load_manifest, apply_edge_fade
-from export.export_dataset import export_xtts, export_rvc
+from export.export_dataset import export_xtts, export_rvc, _export_names
 
 JOIN_FADE_S = 0.02  # kurzer Cosinus-Fade an jeder Schnittstelle (gegen Knacken)
 
@@ -127,6 +127,93 @@ def export_package(speaker_name: str = "", base: Path = None) -> dict:
         f"XTTS-Clips: {xtts} (ohne Text übersprungen: {skipped}), RVC-Clips: {rvc}, ungeschnittene Dateien: {result['uncut']}",
         f"Ziel-Lautstärke der Clips: {settings.get('TARGET_LUFS')} LUFS",
         "",
+        "Ungeschnitten (je Quelldatei):",
+        *[f"  {n}" for n in result["notes"]],
+    ]
+    if result["errors"]:
+        info += ["", "Fehler:", *[f"  {x}" for x in result["errors"]]]
+    (folder / "export_info.txt").write_text("\n".join(info) + "\n", encoding="utf-8")
+    return result
+
+
+def export_split(speaker_name: str = "", base: Path = None) -> dict:
+    """One-Click-Export (0.32.0): zwei getrennte Datensätze in einem Ordner
+        output/<Sprecher>_<Datum>_<Zeit>/
+            hochwertig/   XTTS/ + RVC/   (Round-Trip >= ONECLICK_GOOD_MIN_SCORE, kein ♪, Text vorhanden)
+            zu_pruefen/   XTTS/ + RVC/ + pruefliste.csv (Grund je Clip)
+            ungeschnitten/, export_info.txt
+    Die Clip-Nummern im Dateinamen entsprechen der Spalte "#" in Tab 4. Gibt ein Dict wie
+    export_package zurück, dazu "good" / "review" (Anzahl) und "review_reasons" (Zähler)."""
+    import csv
+    from modules import oneclick
+    entries = load_manifest()
+    result = {"folder": None, "good": 0, "review": 0, "uncut": 0, "errors": [], "notes": [],
+              "review_reasons": {}, "good_s": 0.0, "review_s": 0.0}
+    if not entries:
+        return result
+    folder = make_output_folder(speaker_name, base)
+    result["folder"] = folder
+    names = _export_names(entries)
+    buckets = {"hochwertig": [], "zu_pruefen": []}
+    reasons_by_id = {}
+    for e in entries:
+        bucket, reasons = oneclick.classify(e)
+        buckets[bucket].append(e)
+        if reasons:
+            reasons_by_id[e.id] = reasons
+            for r in reasons:
+                if r.startswith("♪"):
+                    key = "♪ Musik im Original"
+                elif r.startswith("Round-Trip nicht"):
+                    key = "Round-Trip nicht bewertet"
+                elif r.startswith("Round-Trip"):
+                    key = "Round-Trip zu niedrig"
+                else:
+                    key = r
+                result["review_reasons"][key] = result["review_reasons"].get(key, 0) + 1
+    for bucket, ents in buckets.items():
+        if not ents:
+            continue
+        sub = folder / bucket
+        _x, skipped, xerr = export_xtts(ents, sub / "XTTS", names=names)
+        _r, rerr = export_rvc(ents, sub / "RVC", names=names)
+        result["errors"] += xerr + rerr
+        key = "good" if bucket == "hochwertig" else "review"
+        result[key] = len(ents)
+        result[key + "_s"] = sum(e.duration_s for e in ents)
+    if buckets["zu_pruefen"]:
+        with open(folder / "zu_pruefen" / "pruefliste.csv", "w", encoding="utf-8-sig", newline="") as fh:
+            w = csv.writer(fh, delimiter=";", lineterminator="\n")
+            w.writerow(["Datei", "Quelle", "Start_s", "Ende_s", "RoundTrip", "NISQA", "Gründe", "Text", "ASR-Text"])
+            for e in buckets["zu_pruefen"]:
+                w.writerow([names[e.id] + ".wav", e.source_file, f"{e.start_s:.2f}", f"{e.end_s:.2f}",
+                            "" if e.asr_confidence is None else f"{e.asr_confidence:.2f}",
+                            "" if e.nisqa_mos is None else f"{e.nisqa_mos:.2f}",
+                            "; ".join(reasons_by_id.get(e.id, [])), e.text, e.asr_text or ""])
+    stems = []
+    for e in entries:
+        stem = Path(e.source_file).stem
+        if stem not in stems:
+            stems.append(stem)
+    try:
+        result["uncut"], result["notes"] = export_uncut(stems, folder / "ungeschnitten")
+    except Exception as ex:
+        result["errors"].append(f"ungeschnitten: {ex}")
+
+    def _min(sec):
+        return f"{sec / 60:.1f} min"
+    info = [
+        f"Perfect Dataset GUI {PROJECT_VERSION} — One-Click-Export",
+        f"Erstellt: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+        f"Sprecher: {speaker_name.strip() or '-'}",
+        f"Schwelle hochwertig: Round-Trip >= {settings.get('ONECLICK_GOOD_MIN_SCORE'):.2f}"
+        + (", ohne ♪" if int(settings.get("ONECLICK_MUSIC_TO_REVIEW")) == 1 else ""),
+        f"hochwertig: {result['good']} Clips ({_min(result['good_s'])})",
+        f"zu_pruefen: {result['review']} Clips ({_min(result['review_s'])})",
+        *[f"  Grund {k}: {v}" for k, v in sorted(result["review_reasons"].items())],
+        f"Ziel-Lautstärke der Clips: {settings.get('TARGET_LUFS')} LUFS",
+        "",
+        "Hinweis: Die Nummern im Dateinamen entsprechen der Spalte # in Tab 4 beim Export.",
         "Ungeschnitten (je Quelldatei):",
         *[f"  {n}" for n in result["notes"]],
     ]

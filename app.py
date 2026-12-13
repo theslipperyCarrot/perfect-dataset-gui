@@ -229,6 +229,10 @@ def handle_demucs_run(steps, engine, music_mode, progress=gr.Progress()):
             lines.append(f"✓ {Path_basename(r.source_path)} → {Path_basename(r.target_path)}{suffix}")
         else:
             lines.append(f"✗ {Path_basename(r.source_path)}: {r.message}")
+    if music_mode == "cut_music_sections":
+        lines.append("ℹ „Herausschneiden“: Clips mit Musik werden erst beim Schneiden in Tab 3 verworfen. "
+                     "Sind schon Clips aus einem früheren Lauf da, in Tab 3 neu schneiden "
+                     "oder in Tab 4 „Clips mit ♪ löschen“ klicken.")
     return "\n".join(lines), _processed_table_rows()
 
 
@@ -802,6 +806,210 @@ def handle_reclip(progress=gr.Progress()):
     return entries, _review_table_rows(entries), msg
 
 
+def handle_delete_music_clips():
+    """Löscht alle Clips mit ♪ (Musik im Original, 0.31.4) — wirkt in beiden Modi und
+    auch auf bereits geschnittene Clips (Tab 3 muss dafür nicht neu laufen)."""
+    from modules import music_detect
+    entries = load_manifest()
+    kept, deleted = [], 0
+    for e in entries:
+        if music_detect.is_music(music_detect.clip_fraction(e.source_file, e.start_s, e.end_s)):
+            (SEGMENTS_DIR / e.clip_filename).unlink(missing_ok=True)
+            deleted += 1
+        else:
+            kept.append(e)
+    if deleted:
+        save_manifest(kept)
+    print(f"[music] Tab 4: {deleted} Clip(s) mit ♪ gelöscht, {len(kept)} übrig", flush=True)
+    return kept, _review_table_rows(kept), f"{deleted} Clip(s) mit ♪ gelöscht, {len(kept)} übrig."
+
+
+# ---------------------------------------------------------------------
+# One-Click-Dataset (seit 0.32.0)
+# ---------------------------------------------------------------------
+def handle_reference_set(ref_file):
+    """Referenz-Clip (nur Zielstimme) sofort in einen Stimm-Fingerabdruck umrechnen."""
+    from modules import oneclick
+    path = getattr(ref_file, "name", ref_file)
+    if not path:
+        return "Kein Referenz-Clip — der One-Click-Ablauf nimmt dann alle Stimmen der Aufnahmen (keine Sprecher-Auswahl)."
+    try:
+        info = oneclick.set_reference(path)
+    except Exception as e:
+        return f"⚠ Referenz-Clip konnte nicht verwendet werden: {e}"
+    msg = (f"✓ Zielstimme gemerkt ({info['duration_s']:.0f} s, {info['windows']} Fenster, "
+           f"Einheitlichkeit {info['cohesion']:.2f}).")
+    if info["warning"]:
+        msg += "\n⚠ " + info["warning"]
+    return msg
+
+
+def _oneclick_tail(msg, entries=None):
+    """Ausgabe-Tupel: Log + (optional) Tabellen aktualisieren."""
+    if entries is None:
+        return msg, gr.update(), gr.update(), gr.update(), gr.update()
+    return msg, _raw_file_table(), _processed_table_rows(), entries, _review_table_rows(entries)
+
+
+def handle_oneclick(files, folder_files, ref_file, speaker_name, device, input_language, progress=gr.Progress()):
+    """Alles in einem Rutsch: Import -> Referenz-Stimme -> Tab 2 (Standard) -> Sprecher-Auswahl nach
+    Referenz -> Tab 3 -> Round-Trip -> automatischer Neu-Zuschnitt -> Export in zwei Ordner
+    (hochwertig / zu_pruefen). Generator: das Log füllt sich Schritt für Schritt."""
+    from modules import oneclick
+    log = []
+
+    def say(m):
+        log.append(m)
+        print(f"[oneclick] {m}", flush=True)
+        return _oneclick_tail("\n".join(log))
+
+    new_paths = [f.name for f in (list(files or []) + list(folder_files or []))
+                 if Path(f.name).suffix.lower() in AUDIO_EXTENSIONS]
+    ref_path = getattr(ref_file, "name", ref_file) if ref_file else None
+
+    # --- 0. Vorprüfung / frischer Lauf --------------------------------------------------
+    have_raw = bool(list_raw_files())
+    if not new_paths and not have_raw:
+        yield say("⚠ Keine Audiodateien — bitte in Tab 1 Dateien oder einen Ordner hochladen.")
+        return
+    try:
+        if oneclick.run_has_pipeline_data():
+            stash = oneclick.stash_inputs()      # Roh-Dateien + Fingerabdruck der Zielstimme retten
+            if new_paths:
+                stash["raw"] = []                # neue Uploads ersetzen die alten Roh-Dateien
+            yield say("Im aktiven Lauf liegen schon Ergebnisse — ein frischer Lauf wird angelegt (der bisherige bleibt erhalten, siehe Einstellungen).")
+            yield say(reset_all().replace("\n", " | "))
+            oneclick.restore_inputs(stash)
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        yield say(f"✗ Vorbereitung fehlgeschlagen: {e}")
+        return
+
+    # --- 1. Import ------------------------------------------------------------------------
+    progress(0.0, desc="Import")
+    if new_paths:
+        res = import_audio_files(new_paths)
+        ok = [r for r in res if r.target_path]
+        yield say(f"1/7 Import: {len(ok)} von {len(res)} Datei(en) importiert." +
+                  "".join(f"\n   ✗ {Path_basename(r.source_path)}: {r.message}" for r in res if not r.target_path))
+    raw_files = list_raw_files()
+    if not raw_files:
+        yield say("✗ Nach dem Import sind keine Dateien vorhanden — Abbruch.")
+        return
+    yield say(f"1/7 Import: {len(raw_files)} Datei(en) im Lauf.")
+
+    # --- 2. Referenz-Stimme ------------------------------------------------------------------
+    use_speaker = False
+    if ref_path:
+        msg = handle_reference_set(ref_file)
+        yield say("2/7 Referenz-Stimme: " + msg)
+        use_speaker = msg.startswith("✓")
+    elif speaker_select.load_target_centroid() is not None:
+        use_speaker = True
+        yield say("2/7 Referenz-Stimme: gemerkte Zielstimme aus früherer Auswahl wird verwendet.")
+    else:
+        yield say("2/7 Referenz-Stimme: keine — alle Stimmen der Aufnahmen bleiben erhalten (Sprecher-Auswahl übersprungen).")
+
+    # --- 3. Tab 2 (Standard) -----------------------------------------------------------------
+    try:
+        out, _ = handle_demucs_run(oneclick.DEFAULT_STEPS, oneclick.DEFAULT_ENGINE, oneclick.DEFAULT_MUSIC_MODE,
+                                   progress=oneclick.StageProgress(progress, 0.02, 0.55, "3/7 Audio bereinigen"))
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        yield say(f"✗ Audio bereinigen fehlgeschlagen: {e}")
+        return
+    n_proc = len(list_processed_files())
+    fails = [l for l in out.splitlines() if l.startswith("✗")]
+    yield say(f"3/7 Audio bereinigen (UVR, Denoise, Pausen säubern, Atem): {n_proc} Datei(en) fertig." +
+              ("".join("\n   " + l for l in fails) if fails else ""))
+    if not n_proc:
+        yield say("✗ Keine bereinigte Datei — Abbruch. (Läuft der UVR-Server? siehe START.sh)")
+        return
+
+    # --- 4. Sprecher-Auswahl nach Referenz -------------------------------------------------
+    if use_speaker:
+        try:
+            files_p = list_processed_files()
+            no_match = []
+            for i, f in enumerate(files_p):
+                progress(0.55 + 0.08 * i / max(len(files_p), 1), desc=f"4/7 Sprecher-Auswahl — {f.name} ({i + 1}/{len(files_p)})")
+                try:
+                    r = speaker_select.auto_select_file(f)
+                    if r.get("clusters") and not r.get("target"):
+                        no_match.append(f.name)
+                except Exception as e:
+                    import traceback
+                    traceback.print_exc()
+                    no_match.append(f"{f.name} (Fehler: {e})")
+        finally:
+            speaker_select.release_model()
+        yield say(f"4/7 Sprecher-Auswahl nach Referenz-Stimme: {len(files_p) - len(no_match)} von {len(files_p)} Datei(en) mit passender Stimme." +
+                  ("".join(f"\n   ⚠ keine passende Stimme in {n} — liefert keine Clips (Schwelle SPEAKER_TARGET_MIN_SIM senken?)" for n in no_match) if no_match else ""))
+    else:
+        yield say("4/7 Sprecher-Auswahl: übersprungen.")
+
+    # --- 5. Tab 3 -----------------------------------------------------------------------------
+    try:
+        seg_msg = handle_segment_and_transcribe(device, input_language,
+                                                progress=oneclick.StageProgress(progress, 0.63, 0.85, "5/7 Segmentieren + Transkribieren"))
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        yield say(f"✗ Segmentierung fehlgeschlagen: {e}")
+        return
+    entries = load_manifest()
+    yield say(f"5/7 Segmentieren + Transkribieren + NISQA: {len(entries)} Clip(s).")
+    if not entries:
+        yield say("✗ Keine Clips — Abbruch.\n" + seg_msg)
+        return
+
+    # --- 6. Round-Trip + Neu-Zuschnitt ---------------------------------------------------------
+    entries, _rows, rt_msg = _run_roundtrip(False, oneclick.StageProgress(progress, 0.85, 0.93, "6/7 Round-Trip-Prüfung"))
+    yield say(f"6/7 Round-Trip-Prüfung: {rt_msg}.")
+    if int(settings.get("ONECLICK_RECLIP")) == 1:
+        entries, _rows, rc_msg = handle_reclip(oneclick.StageProgress(progress, 0.93, 0.97, "6/7 Mangelhafte Clips neu schneiden"))
+        yield say(f"6/7 Automatischer Neu-Zuschnitt: {rc_msg}.")
+
+    # --- 7. Export in zwei Ordner --------------------------------------------------------------
+    progress(0.97, desc="7/7 Export")
+    try:
+        from export.export_package import export_split
+        res = export_split(speaker_name)
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        yield say(f"✗ Export fehlgeschlagen: {e}")
+        yield _oneclick_tail("\n".join(log), load_manifest())
+        return
+    yield say("7/7 Export:\n" + _export_split_text(res))
+    progress(1.0, desc="fertig")
+    yield _oneclick_tail("\n".join(log) + "\n\n✅ Fertig. Die Clips liegen jetzt auch in Tab 4 zur Nachkontrolle; "
+                         "nach Korrekturen dort in Tab 5 „Export in zwei Ordner“ erneut ausführen.", load_manifest())
+
+
+def _export_split_text(res) -> str:
+    if res["folder"] is None:
+        return "⚠ Nichts exportiert — keine Clips vorhanden."
+    lines = [f"✓ Ordner: {res['folder']}",
+             f"✓ hochwertig/: {res['good']} Clips ({res['good_s'] / 60:.1f} min) — XTTS + RVC",
+             f"✓ zu_pruefen/: {res['review']} Clips ({res['review_s'] / 60:.1f} min) — XTTS + RVC + pruefliste.csv"]
+    if res["review_reasons"]:
+        lines.append("   Gründe: " + ", ".join(f"{k}: {v}" for k, v in sorted(res["review_reasons"].items())))
+    lines.append(f"✓ ungeschnitten/: {res['uncut']} Datei(en)")
+    if res["errors"]:
+        lines.append(f"✗ {len(res['errors'])} Fehler:")
+        lines.extend(f"   - {e}" for e in res["errors"][:10])
+    return "\n".join(lines)
+
+
+def handle_export_split(speaker_name=""):
+    """Tab 5: Export in zwei Ordner (hochwertig / zu_pruefen) aus dem aktuellen Stand."""
+    from export.export_package import export_split
+    return _export_split_text(export_split(speaker_name))
+
+
 def handle_review_save(table_data, entries):
     if not entries:
         return entries, _review_table_rows(entries), "-"
@@ -943,10 +1151,29 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                 reg(file_input, "label", "file_input_label")
                 folder_input = gr.File(label=t(DEFAULT_LANG, "folder_input_label"), file_count="directory")
                 reg(folder_input, "label", "folder_input_label")
-            import_btn = gr.Button(t(DEFAULT_LANG, "import_btn"), variant="primary")
-            reg(import_btn, "value", "import_btn")
+                reference_input = gr.File(
+                    label=t(DEFAULT_LANG, "reference_input_label"), file_count="single", file_types=["audio"],
+                )
+                reg(reference_input, "label", "reference_input_label")
+            speaker_name_input = gr.Textbox(
+                label=t(DEFAULT_LANG, "speaker_name_label"),
+                placeholder=t(DEFAULT_LANG, "speaker_name_placeholder"),
+            )
+            reg(speaker_name_input, "label", "speaker_name_label")
+            reg(speaker_name_input, "placeholder", "speaker_name_placeholder")
+            reference_status = gr.Markdown("")
+            reference_input.change(fn=handle_reference_set, inputs=[reference_input], outputs=[reference_status])
+            with gr.Row():
+                import_btn = gr.Button(t(DEFAULT_LANG, "import_btn"), variant="primary")
+                reg(import_btn, "value", "import_btn")
+                oneclick_btn = gr.Button(t(DEFAULT_LANG, "oneclick_btn"), variant="secondary")
+                reg(oneclick_btn, "value", "oneclick_btn")
             import_log = gr.Textbox(label=t(DEFAULT_LANG, "log_label"), lines=8, interactive=False)
             reg(import_log, "label", "log_label")
+            oneclick_desc_md = gr.Markdown(f"#### {t(DEFAULT_LANG, 'oneclick_title')}\n\n{t(DEFAULT_LANG, 'oneclick_desc')}")
+            reg(oneclick_desc_md, "oneclick_desc", None)
+            oneclick_log = gr.Textbox(label=t(DEFAULT_LANG, "oneclick_log_label"), lines=10, interactive=False)
+            reg(oneclick_log, "label", "oneclick_log_label")
             with gr.Row():
                 raw_refresh_btn = gr.Button(t(DEFAULT_LANG, "review_refresh_btn"), size="sm")
                 reg(raw_refresh_btn, "value", "review_refresh_btn")
@@ -1114,6 +1341,8 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
             with gr.Row():
                 reclip_btn = gr.Button(t(DEFAULT_LANG, "reclip_btn"), size="sm")
                 reg(reclip_btn, "value", "reclip_btn")
+                music_delete_btn = gr.Button(t(DEFAULT_LANG, "music_delete_btn"), size="sm")
+                reg(music_delete_btn, "value", "music_delete_btn")
 
             review_filter = gr.Dropdown(
                 label=t(DEFAULT_LANG, "review_filter_label"),
@@ -1145,7 +1374,7 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                     t(DEFAULT_LANG, "review_col_music"), t(DEFAULT_LANG, "review_col_delete"),
                 ],
                 datatype=["number", "str", "str", "str", "markdown", "markdown", "str", "bool"],
-                column_widths=["5%", "12%", "35%", "6%", "11%", "11%", "8%", "7%"],
+                column_widths=["2.5%", "12%", "62%", "2%", "5.5%", "5.5%", "4%", "6.5%"],
                 type="array", interactive=True, wrap=True, value=[],
             )
             reg(review_table, "headers6", None)
@@ -1163,6 +1392,9 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
             )
             roundtrip_all_btn.click(
                 fn=handle_roundtrip_check_all, inputs=[], outputs=[review_entries, review_table, review_status],
+            )
+            music_delete_btn.click(
+                fn=handle_delete_music_clips, inputs=[], outputs=[review_entries, review_table, review_status],
             )
             reclip_btn.click(
                 fn=handle_reclip, inputs=[], outputs=[review_entries, review_table, review_status],
@@ -1207,6 +1439,12 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                 outputs=[trim_status, review_entries, review_table],
             )
 
+            oneclick_btn.click(
+                fn=handle_oneclick,
+                inputs=[file_input, folder_input, reference_input, speaker_name_input, device_choice, input_language_dropdown],
+                outputs=[oneclick_log, raw_table, processed_table, review_entries, review_table],
+            )
+
             _nav_row("tab3", "tab5")
 
         with gr.TabItem(t(DEFAULT_LANG, "tab5_title"), id="tab5") as tab5:
@@ -1235,19 +1473,17 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                 outputs=[dataset_summary_md, dataset_summary_chart],
             )
 
-            speaker_name_input = gr.Textbox(
-                label=t(DEFAULT_LANG, "speaker_name_label"),
-                placeholder=t(DEFAULT_LANG, "speaker_name_placeholder"),
-            )
-            reg(speaker_name_input, "label", "speaker_name_label")
-            reg(speaker_name_input, "placeholder", "speaker_name_placeholder")
-
             export_btn = gr.Button(t(DEFAULT_LANG, "export_btn"), variant="primary")
             reg(export_btn, "value", "export_btn")
+            export_split_btn = gr.Button(t(DEFAULT_LANG, "export_split_btn"))
+            reg(export_split_btn, "value", "export_split_btn")
             export_log = gr.Textbox(label=t(DEFAULT_LANG, "log_label"), lines=8, interactive=False)
             reg(export_log, "label", "log_label")
             export_btn.click(
                 fn=handle_export_run, inputs=[speaker_name_input], outputs=[export_log],
+            )
+            export_split_btn.click(
+                fn=handle_export_split, inputs=[speaker_name_input], outputs=[export_log],
             )
 
             gr.Markdown("---")
@@ -1512,6 +1748,8 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                     lang, "workstandard_line",
                     sr=WORKING_SAMPLE_RATE, xtts=EXPORT_SAMPLE_RATES["xtts"], rvc=EXPORT_SAMPLE_RATES["rvc"],
                 )))
+            elif kind == "oneclick_desc":
+                updates.append(gr.update(value=f"#### {t(lang, 'oneclick_title')}\n\n{t(lang, 'oneclick_desc')}"))
             elif kind == "tab1_desc":
                 updates.append(gr.update(value=t(lang, "tab1_desc", sr=WORKING_SAMPLE_RATE)))
             elif kind == "tab4_desc":
