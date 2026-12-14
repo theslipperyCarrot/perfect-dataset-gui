@@ -164,6 +164,8 @@ def export_split(speaker_name: str = "", base: Path = None) -> dict:
             for r in reasons:
                 if r.startswith("♪"):
                     key = "♪ Musik im Original"
+                elif r.startswith("Fremdstimme"):
+                    key = "Fremdstimme"
                 elif r.startswith("Round-Trip nicht"):
                     key = "Round-Trip nicht bewertet"
                 elif r.startswith("Round-Trip"):

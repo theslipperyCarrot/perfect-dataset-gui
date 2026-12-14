@@ -69,6 +69,14 @@ transcribe → round-trip → automatic re-cut → export into **two folders**: 
 the reason per clip). The result also stays in Tab 4 for manual checks; "Export into two folders"
 in Tab 5 repeats the split export after corrections. Not calibrated — the thresholds are in Settings (group Export).
 
+**Speaker check of clips + several reference files (0.33.0)** — The reference field in Tab 1 accepts
+one or *several* files (e.g. many short clips from an earlier run; 15–60 s in total is best). After
+cutting, every clip is checked in short windows against the target voice of its source file; clips
+with a foreign voice (interjection or humming at the edge) get 👤 in Tab 4 (A = start, E = end,
+M = middle, ! = whole clip) and land in `zu_pruefen`. "Auto-recut deficient clips" cuts a foreign
+voice at the clip edge out (switchable: `CLIPCHECK_TRIM`; whole check: `CLIPCHECK_ENABLED`).
+Thresholds are not calibrated — the log prints the values.
+
 Also included: a snapshot/restore system for the data state, a reset
 function, and automatic reset on exit.
 
@@ -248,6 +256,14 @@ transkribieren → Round-Trip → automatisch neu schneiden → Export in **zwei
 (Round-Trip-Score ≥ `ONECLICK_GOOD_MIN_SCORE`, kein ♪) und `zu_pruefen/` (mit `pruefliste.csv`, Grund je Clip).
 Das Ergebnis bleibt zur Nachkontrolle in Tab 4; „Export in zwei Ordner“ in Tab 5 wiederholt den geteilten
 Export nach Korrekturen. Nicht kalibriert — die Schwellen stehen in den Einstellungen (Gruppe Export).
+
+**Sprecher-Prüfung der Clips + mehrere Referenz-Dateien (0.33.0)** — Das Referenz-Feld in Tab 1 nimmt eine
+oder *mehrere* Dateien (z. B. viele kurze Clips aus einem früheren Lauf; insgesamt 15–60 s sind ideal).
+Nach dem Schneiden wird jeder Clip in kurzen Fenstern mit der Zielstimme seiner Quelldatei verglichen;
+Clips mit Fremdstimme (Einwurf oder Brummen am Rand) bekommen in Tab 4 ein 👤 (A = Anfang, E = Ende,
+M = mitten, ! = ganzer Clip) und landen in `zu_pruefen`. „Mangelhafte Clips automatisch neu schneiden“
+schneidet eine Fremdstimme am Clip-Rand heraus (abschaltbar: `CLIPCHECK_TRIM`; die ganze Prüfung:
+`CLIPCHECK_ENABLED`). Die Schwellen sind nicht kalibriert — das Log nennt die Werte.
 
 Dazu: Snapshot-/Restore-System für den Datenstand, Reset-Funktion,
 automatischer Reset beim Beenden.

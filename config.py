@@ -20,7 +20,7 @@ from pathlib import Path
 # Semantisch: <1.0.0 solange kein vollständiger Echtdurchlauf (alle 5 Tabs,
 # echtes Audio) bestätigt wurde. Wird in Snapshot-Namen mit eingebettet,
 # siehe modules/snapshot.py, und im GUI-Header angezeigt.
-PROJECT_VERSION = "0.32.0"
+PROJECT_VERSION = "0.33.0"
 
 # --- Verzeichnisstruktur ---
 BASE_DIR = Path(__file__).resolve().parent
@@ -292,6 +292,26 @@ SPEAKER_AUTO_APPLY = 1
 # SPEAKER_WINDOW_MIN_SIM (0.30.1): Prüfung pro Fenster — Fenster der Zielgruppe mit
 # geglätteter Ähnlichkeit unter diesem Wert gelten zusätzlich als fremd (0 = aus).
 SPEAKER_WINDOW_MIN_SIM = 0.40
+# SPEAKER_WINDOW_SELF (0.33.0): 1 = die Fenster-Prüfung vergleicht mit dem Fingerabdruck der gewählten
+# Zielgruppe der Datei selbst (viele Minuten Material) statt mit dem gemerkten Referenz-Clip (oft nur Sekunden).
+
+SPEAKER_WINDOW_SELF = 1
+
+# --- Sprecher-Feinprüfung der fertigen Clips (seit 0.33.0, modules/clip_speaker.py) ---
+# Kurze Fenster jedes Clips werden mit dem Fingerabdruck der Zielstimme verglichen; Fenster unter
+# CLIPCHECK_MIN_SIM gelten als fremde Stimme (Einwürfe, Brummen am Clip-Rand). Markierte Clips bekommen in
+# Tab 4 "👤", landen im One-Click-Export in "zu_pruefen" und werden vom automatischen Neu-Zuschnitt am Rand
+# gekürzt (CLIPCHECK_TRIM = 1), wenn höchstens CLIPCHECK_MAX_TRIM_S wegfallen und mindestens
+# CLIPCHECK_MIN_KEEP_S übrig bleiben. CLIPCHECK_MIN_SPEECH: Mindest-Sprachanteil eines Fensters.
+# Erstwerte, nicht an echten Daten kalibriert (das Log nennt die Werte).
+CLIPCHECK_ENABLED = 1
+CLIPCHECK_TRIM = 1
+CLIPCHECK_WINDOW_S = 0.7
+CLIPCHECK_HOP_S = 0.15
+CLIPCHECK_MIN_SIM = 0.35
+CLIPCHECK_MIN_SPEECH = 0.5
+CLIPCHECK_MAX_TRIM_S = 2.5
+CLIPCHECK_MIN_KEEP_S = 1.0
 
 # --- One-Click-Dataset (seit 0.32.0) ---
 # ONECLICK_GOOD_MIN_SCORE: Round-Trip-Score, ab dem ein Clip in den Ordner "hochwertig" kommt

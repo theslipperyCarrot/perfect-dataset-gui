@@ -24,6 +24,8 @@ DEFAULT_ENGINE = "uvr"
 DEFAULT_MUSIC_MODE = "remove_music"
 
 REFERENCE_MIN_S = 3.0          # kürzer lässt sich keine Stimme zuverlässig fingerabdrucken
+REFERENCE_GOOD_S = 15.0         # darunter Hinweis: mehr Referenz-Material macht die Erkennung stabiler
+REFERENCE_ODD_FILE_SIM = 0.45   # Datei, deren Fenster im Mittel so wenig zum Gesamt-Fingerabdruck passen, wird gemeldet
 REFERENCE_WARN_COHESION = 0.55  # 5%-Wert der Fenster-Ähnlichkeit zum Mittel: darunter vermutlich mehrere Stimmen/Musik
 
 
@@ -46,10 +48,8 @@ class StageProgress:
 # ---------------------------------------------------------------------
 # Referenz-Stimme
 # ---------------------------------------------------------------------
-def set_reference(path) -> dict:
-    """Berechnet den Stimm-Fingerabdruck aus einem Clip, der nur die Zielstimme enthält, und
-    speichert ihn als Zielstimme (SPEAKERS_DIR/target.npy). Wirft ValueError bei zu kurzem Audio.
-    Gibt {"duration_s", "windows", "cohesion", "warning"} zurück."""
+def _ref_windows(path) -> tuple:
+    """Fenster-Einbettungen EINER Referenz-Datei -> (emb, Dauer in s)."""
     from modules.audio_io import _load_audio_any
     import librosa
     audio, sr = _load_audio_any(Path(path))
@@ -57,8 +57,6 @@ def set_reference(path) -> dict:
     if sr != speaker_select.SR:
         audio = librosa.resample(audio, orig_sr=sr, target_sr=speaker_select.SR)
     dur = len(audio) / speaker_select.SR
-    if dur < REFERENCE_MIN_S:
-        raise ValueError(f"Referenz-Clip zu kurz ({dur:.1f} s) — bitte mindestens {REFERENCE_MIN_S:.0f} s, besser 10–60 s reine Zielstimme.")
     win_s = float(settings.get("SPEAKER_WINDOW_S"))
     hop_s = float(settings.get("SPEAKER_HOP_S"))
     starts, frac, _env, _hop, _thr = speaker_select.make_windows(audio, win_s, hop_s)
@@ -71,20 +69,54 @@ def set_reference(path) -> dict:
         i0 = int(starts[idx] * speaker_select.SR)
         chunk = audio[i0:i0 + wlen]
         waves[j, :len(chunk)] = chunk
+    return speaker_select.embed_batch(waves), dur
+
+
+def set_reference(paths) -> dict:
+    """Berechnet den Stimm-Fingerabdruck aus EINEM ODER MEHREREN Clips, die nur die Zielstimme enthalten
+    (seit 0.33.0 mehrere: z. B. viele kurze Clips aus einem früheren Lauf), und speichert ihn als Zielstimme
+    (SPEAKERS_DIR/target.npy). Alle Fenster aller Dateien zählen gleich. Wirft ValueError bei zu wenig Audio.
+    Gibt {"duration_s", "windows", "files", "cohesion", "odd_files", "warning"} zurück."""
+    if isinstance(paths, (str, Path)):
+        paths = [paths]
+    paths = [p for p in paths if p]
+    embs, durs, used = [], [], []
     try:
-        emb = speaker_select.embed_batch(waves)
+        for p in paths:
+            try:
+                e, d = _ref_windows(p)
+            except Exception as ex:
+                print(f"[oneclick] Referenz {Path(p).name}: übersprungen ({type(ex).__name__}: {ex})", flush=True)
+                continue
+            if d < 0.8 or len(e) == 0:
+                continue
+            embs.append(e)
+            durs.append(d)
+            used.append(Path(p).name)
     finally:
         speaker_select.release_model()
+    dur = float(sum(durs))
+    if dur < REFERENCE_MIN_S:
+        raise ValueError(f"Referenz zu kurz ({dur:.1f} s) — bitte mindestens {REFERENCE_MIN_S:.0f} s, besser 15–60 s reine Zielstimme.")
+    emb = np.concatenate(embs, axis=0)
     vec = speaker_select._l2(emb.mean(axis=0, keepdims=True))[0]
+    # Ausreißer-Dateien: Mittelwert der Fenster-Ähnlichkeit einer Datei zum Gesamt-Fingerabdruck
+    per_file = [float((e @ vec).mean()) for e in embs]
+    odd = [f"{n} ({m:.2f})" for n, m in zip(used, per_file) if m < REFERENCE_ODD_FILE_SIM and len(used) > 2]
     sims = emb @ vec
     cohesion = float(np.percentile(sims, 5)) if len(sims) else 0.0
     speaker_select.SPEAKERS_DIR.mkdir(parents=True, exist_ok=True)
     np.save(speaker_select.SPEAKERS_DIR / "target.npy", vec)
     warning = ""
     if cohesion < REFERENCE_WARN_COHESION:
-        warning = (f"Die Fenster des Referenz-Clips ähneln einander nur wenig (5%-Wert {cohesion:.2f}) — "
-                   "enthält er mehrere Stimmen oder Musik? Besser ein Stück mit ausschließlich der Zielstimme nehmen.")
-    return {"duration_s": dur, "windows": int(len(keep)), "cohesion": cohesion, "warning": warning}
+        warning = (f"Die Fenster der Referenz ähneln einander nur wenig (5%-Wert {cohesion:.2f}) — "
+                   "enthält sie mehrere Stimmen oder Musik? Besser Clips mit ausschließlich der Zielstimme nehmen.")
+    if odd:
+        warning += (" " if warning else "") + "Auffällig abweichende Datei(en): " + ", ".join(odd) + " — vermutlich andere Stimme, bitte prüfen."
+    if dur < REFERENCE_GOOD_S:
+        warning += (" " if warning else "") + f"Nur {dur:.0f} s Referenz — mit 15–60 s wird die Erkennung stabiler."
+    return {"duration_s": dur, "windows": int(len(emb)), "files": len(used), "cohesion": cohesion,
+            "odd_files": odd, "warning": warning}
 
 
 # ---------------------------------------------------------------------
@@ -103,6 +135,13 @@ def classify(entry, good_min: float = None, music_to_review: bool = None) -> tup
         reasons.append("Round-Trip nicht bewertet")
     elif entry.asr_confidence < good_min:
         reasons.append(f"Round-Trip {entry.asr_confidence:.2f} < {good_min:.2f}")
+    try:
+        from modules import clip_speaker
+        rec = clip_speaker.flag_for(entry)
+        if clip_speaker.is_foreign(rec):
+            reasons.append(clip_speaker.describe(rec))
+    except Exception:
+        pass
     if music_to_review:
         try:
             frac = music_detect.clip_fraction(entry.source_file, entry.start_s, entry.end_s)

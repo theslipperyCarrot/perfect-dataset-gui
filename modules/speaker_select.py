@@ -468,6 +468,7 @@ def apply_selection(stem: str, target: list) -> dict:
     with open(jp, "w", encoding="utf-8") as fh:
         json.dump(res, fh, ensure_ascii=False, indent=2)
     if target and np_path.exists():
+        save_self_centroid(stem, target)
         data = np.load(np_path)
         cent = data["centroids"]
         sel = [t for t in target if t < len(cent)]
@@ -487,6 +488,49 @@ def load_target_centroid():
         return None
 
 
+def _self_path(stem: str) -> Path:
+    return SPEAKERS_DIR / f"{stem}_target.npy"
+
+
+def load_self_centroid(stem: str):
+    """Eigener Zielstimmen-Fingerabdruck einer Datei (seit 0.33.0), None wenn nicht vorhanden."""
+    p = _self_path(stem)
+    if not p.exists():
+        return None
+    try:
+        return np.load(p)
+    except Exception:
+        return None
+
+
+def save_self_centroid(stem: str, target) -> "np.ndarray | None":
+    """Fingerabdruck der Zielstimme aus den Fenstern der gewählten Zielgruppe SELBST (seit 0.33.0).
+    Besser als ein kurzer Referenz-Clip: viele Minuten Material derselben Aufnahme. Ausreißer-Fenster
+    (fremde Stimmen, die in die Gruppe gerutscht sind) werden in drei Runden aussortiert
+    (jeweils die 25 % am wenigsten ähnlichen Fenster)."""
+    _, np_path, _ = _paths(stem)
+    if not target or not np_path.exists():
+        return None
+    data = np.load(np_path)
+    emb, labels = data["emb"], data["labels"]
+    sel = emb[np.isin(labels, list(target))]
+    if len(sel) == 0:
+        return None
+    vec = _l2(sel.mean(axis=0, keepdims=True))[0]
+    for _ in range(3):
+        if len(sel) < 8:
+            break
+        sims = sel @ vec
+        keep = sims >= np.percentile(sims, 25)
+        if keep.sum() < 4:
+            break
+        sel = sel[keep]
+        vec = _l2(sel.mean(axis=0, keepdims=True))[0]
+    SPEAKERS_DIR.mkdir(parents=True, exist_ok=True)
+    np.save(_self_path(stem), vec)
+    return vec
+
+
 def refine_target_windows(processed_path: Path, res: dict) -> dict:
     """Prüfung PRO FENSTER (seit 0.30.1): Eine Gruppe aus mehreren Stimmen hat
     einen verwässerten Mittelwert (Praxistest 0.30.0: Zielgruppe mit Ähnlichkeit
@@ -501,6 +545,9 @@ def refine_target_windows(processed_path: Path, res: dict) -> dict:
     ref = load_target_centroid()
     stem = processed_path.stem
     _, np_path, _ = _paths(stem)
+    own = save_self_centroid(stem, res.get("target") or [])
+    if own is not None and int(settings.get("SPEAKER_WINDOW_SELF")) == 1:
+        ref = own     # seit 0.33.0: Vergleich mit dem Fingerabdruck der gewählten Gruppe selbst statt mit dem (oft kurzen) Referenz-Clip
     if min_sim <= 0 or ref is None or not res.get("target") or not np_path.exists():
         return res
     from scipy.ndimage import median_filter

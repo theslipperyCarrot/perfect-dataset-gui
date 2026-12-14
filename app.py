@@ -466,6 +466,9 @@ def handle_segment_and_transcribe(device, input_language, progress=gr.Progress()
         msg += f"\n\n🎯 NISQA automatisch bewertet: {scored} Clip(s)."
         if failed:
             msg += f" {failed} fehlgeschlagen (NISQA-Server erreichbar? siehe START.sh)."
+        cc = _run_clipcheck(progress, only_pending=True)
+        if cc:
+            msg += "\n\n👤 " + cc
 
     return msg
 
@@ -496,6 +499,9 @@ def _entry_is_visible(e, mode=None) -> bool:
     mode = mode or _REVIEW_FILTER
     if mode == "bad":
         return _entry_is_bad(e)
+    if mode == "foreign":     # Clips mit Fremdstimme (👤, seit 0.33.0)
+        from modules import clip_speaker
+        return clip_speaker.is_foreign(clip_speaker.flag_for(e))
     if mode == "music":       # Clips, die im Original Musik hatten (♪, seit 0.31.3)
         from modules import music_detect
         return music_detect.is_music(music_detect.clip_fraction(e.source_file, e.start_s, e.end_s))
@@ -522,11 +528,22 @@ def _review_table_rows(entries):
 
 
 def _music_label(e) -> str:
-    from modules import music_detect
+    """Spalte "♪ 👤": Musik-Anteil (0.31.3) und/oder Fremdstimme (0.33.0)."""
+    from modules import music_detect, clip_speaker
+    parts = []
     try:
-        return music_detect.clip_label(e)
+        m = music_detect.clip_label(e)
+        if m:
+            parts.append(m)
     except Exception:
-        return ""
+        pass
+    try:
+        f = clip_speaker.label(e)
+        if f:
+            parts.append(f)
+    except Exception:
+        pass
+    return " ".join(parts)
 
 
 def _row_entry_index(row, entries):
@@ -540,7 +557,7 @@ def _row_entry_index(row, entries):
 
 def handle_review_filter(choice, entries):
     global _REVIEW_FILTER
-    _REVIEW_FILTER = choice if choice in ("all", "bad", "suspicious", "music") else "all"
+    _REVIEW_FILTER = choice if choice in ("all", "bad", "suspicious", "music", "foreign") else "all"
     rows = _review_table_rows(entries)
     return rows, t(DEFAULT_LANG, "review_filter_status", shown=len(rows), total=len(entries))
 
@@ -551,6 +568,7 @@ def _review_filter_choices(lang):
         (t(lang, "review_filter_bad"), "bad"),
         (t(lang, "review_filter_suspicious"), "suspicious"),
         (t(lang, "review_filter_music"), "music"),
+        (t(lang, "review_filter_foreign"), "foreign"),
     ]
 
 
@@ -760,6 +778,44 @@ def handle_roundtrip_check_tab3(progress=gr.Progress()):
 RECLIP_WORKER_PATH = Path(__file__).resolve().parent / "modules" / "reclip.py"
 
 
+def _run_clipcheck(progress=None, only_pending: bool = True) -> str:
+    """Sprecher-Feinprüfung der Clips (seit 0.33.0, modules/clip_speaker.py). Gibt eine Statuszeile zurück
+    (leer, wenn aus oder keine Zielstimme vorhanden). Fehler brechen den Ablauf nicht ab."""
+    if int(settings.get("CLIPCHECK_ENABLED")) != 1:
+        return ""
+    from modules import clip_speaker
+    entries = load_manifest()
+    if not entries:
+        return ""
+    def _cb(i, total):
+        if progress is not None:
+            try:
+                progress(i / max(total, 1), desc=f"Sprecher-Prüfung ({i}/{total})")
+            except Exception:
+                pass
+    try:
+        r = clip_speaker.check_all(entries, only_pending=only_pending, progress_cb=_cb)
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return f"Sprecher-Prüfung fehlgeschlagen: {type(e).__name__}: {e}"
+    if not r["checked"]:
+        if r["no_voice"]:
+            return "Sprecher-Prüfung: keine Zielstimme vorhanden (Referenz in Tab 1 oder Auswahl in Tab 2b) — übersprungen."
+        return ""
+    trimmable = sum(1 for e in load_manifest()
+                    if (lambda rec: rec and (rec.get("trim_start") is not None or rec.get("trim_end") is not None))(clip_speaker.flag_for(e)))
+    return (f"Sprecher-Prüfung: {r['checked']} Clip(s) geprüft, {r['flagged']} mit Fremdstimme (👤)"
+            + (f", davon {trimmable} am Rand kürzbar (Neu-Zuschnitt)" if r["flagged"] else "") + ".")
+
+
+def handle_clipcheck(progress=gr.Progress()):
+    """Tab 4: Sprecher-Prüfung der Clips (nur neue/geänderte; Clips mit schon vorhandenem Ergebnis bleiben)."""
+    msg = _run_clipcheck(progress, only_pending=True)
+    entries = load_manifest()
+    return entries, _review_table_rows(entries), msg or "Sprecher-Prüfung ist aus (Einstellungen: CLIPCHECK_ENABLED) oder es gibt keine Clips."
+
+
 def handle_reclip(progress=gr.Progress()):
     """Kontrollschleife (Pete-Idee) als eigenständiger Subprozess: schneidet
     Clips unterhalb der Round-Trip-Warnschwelle automatisch neu, mit
@@ -770,6 +826,7 @@ def handle_reclip(progress=gr.Progress()):
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
 
     improved, still_bad, skipped = None, None, None
+    foreign_cut = 0
     tail_lines = []
     try:
         for line in proc.stdout:
@@ -778,6 +835,11 @@ def handle_reclip(progress=gr.Progress()):
                 try:
                     _, i, total, clip_id = line.split(" ", 3)
                     progress(int(i) / int(total), desc=f"({i}/{total}) {clip_id}")
+                except ValueError:
+                    pass
+            elif line.startswith("PDG_FOREIGN "):
+                try:
+                    foreign_cut = int(line.split(" ", 1)[1])
                 except ValueError:
                     pass
             elif line.startswith("PDG_DONE "):
@@ -803,6 +865,12 @@ def handle_reclip(progress=gr.Progress()):
     msg = f"{improved} Clip(s) verbessert, {still_bad} weiterhin unterhalb der Schwelle"
     if skipped:
         msg += f", {skipped} übersprungen (Datei fehlt)"
+    if foreign_cut:
+        msg += f"; bei {foreign_cut} Clip(s) Fremdstimme am Rand herausgeschnitten"
+    cc = _run_clipcheck(progress, only_pending=True)      # geänderte Clips neu prüfen
+    if cc:
+        msg += "\n" + cc
+    entries = load_manifest()
     return entries, _review_table_rows(entries), msg
 
 
@@ -827,17 +895,30 @@ def handle_delete_music_clips():
 # ---------------------------------------------------------------------
 # One-Click-Dataset (seit 0.32.0)
 # ---------------------------------------------------------------------
+def _ref_paths(ref) -> list:
+    """Pfade der Referenz-Eingabe (eine Datei, mehrere Dateien oder nichts)."""
+    if not ref:
+        return []
+    items = ref if isinstance(ref, (list, tuple)) else [ref]
+    out = []
+    for it in items:
+        p = getattr(it, "name", it)
+        if p:
+            out.append(str(p))
+    return out
+
+
 def handle_reference_set(ref_file):
-    """Referenz-Clip (nur Zielstimme) sofort in einen Stimm-Fingerabdruck umrechnen."""
+    """Referenz-Clip(s) (nur Zielstimme) sofort in einen Stimm-Fingerabdruck umrechnen (seit 0.33.0 auch mehrere)."""
     from modules import oneclick
-    path = getattr(ref_file, "name", ref_file)
-    if not path:
-        return "Kein Referenz-Clip — der One-Click-Ablauf nimmt dann alle Stimmen der Aufnahmen (keine Sprecher-Auswahl)."
+    paths = _ref_paths(ref_file)
+    if not paths:
+        return "Keine Referenz — der One-Click-Ablauf nimmt dann alle Stimmen der Aufnahmen (keine Sprecher-Auswahl)."
     try:
-        info = oneclick.set_reference(path)
+        info = oneclick.set_reference(paths)
     except Exception as e:
-        return f"⚠ Referenz-Clip konnte nicht verwendet werden: {e}"
-    msg = (f"✓ Zielstimme gemerkt ({info['duration_s']:.0f} s, {info['windows']} Fenster, "
+        return f"⚠ Referenz konnte nicht verwendet werden: {e}"
+    msg = (f"✓ Zielstimme gemerkt ({info['files']} Datei(en), {info['duration_s']:.0f} s, {info['windows']} Fenster, "
            f"Einheitlichkeit {info['cohesion']:.2f}).")
     if info["warning"]:
         msg += "\n⚠ " + info["warning"]
@@ -865,7 +946,7 @@ def handle_oneclick(files, folder_files, ref_file, speaker_name, device, input_l
 
     new_paths = [f.name for f in (list(files or []) + list(folder_files or []))
                  if Path(f.name).suffix.lower() in AUDIO_EXTENSIONS]
-    ref_path = getattr(ref_file, "name", ref_file) if ref_file else None
+    ref_path = _ref_paths(ref_file)
 
     # --- 0. Vorprüfung / frischer Lauf --------------------------------------------------
     have_raw = bool(list_raw_files())
@@ -1152,7 +1233,7 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                 folder_input = gr.File(label=t(DEFAULT_LANG, "folder_input_label"), file_count="directory")
                 reg(folder_input, "label", "folder_input_label")
                 reference_input = gr.File(
-                    label=t(DEFAULT_LANG, "reference_input_label"), file_count="single", file_types=["audio"],
+                    label=t(DEFAULT_LANG, "reference_input_label"), file_count="multiple", file_types=["audio"],
                 )
                 reg(reference_input, "label", "reference_input_label")
             speaker_name_input = gr.Textbox(
@@ -1343,6 +1424,8 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                 reg(reclip_btn, "value", "reclip_btn")
                 music_delete_btn = gr.Button(t(DEFAULT_LANG, "music_delete_btn"), size="sm")
                 reg(music_delete_btn, "value", "music_delete_btn")
+                clipcheck_btn = gr.Button(t(DEFAULT_LANG, "clipcheck_btn"), size="sm")
+                reg(clipcheck_btn, "value", "clipcheck_btn")
 
             review_filter = gr.Dropdown(
                 label=t(DEFAULT_LANG, "review_filter_label"),
@@ -1392,6 +1475,9 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
             )
             roundtrip_all_btn.click(
                 fn=handle_roundtrip_check_all, inputs=[], outputs=[review_entries, review_table, review_status],
+            )
+            clipcheck_btn.click(
+                fn=handle_clipcheck, inputs=[], outputs=[review_entries, review_table, review_status],
             )
             music_delete_btn.click(
                 fn=handle_delete_music_clips, inputs=[], outputs=[review_entries, review_table, review_status],
