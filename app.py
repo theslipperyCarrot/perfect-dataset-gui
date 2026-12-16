@@ -522,9 +522,20 @@ def _review_table_rows(entries):
          _score_badge(e.nisqa_mos, nisqa_threshold),
          _score_badge(e.asr_confidence, asr_threshold),
          _music_label(e),
+         _class_mark(e),
          False]
         for i, e in enumerate(entries) if _entry_is_visible(e)
     ]
+
+
+def _class_mark(e) -> str:
+    """Spalte "+/-" (0.33.3): "+" = käme beim One-Click-Export nach hochwertig, "-" = nach zu_pruefen
+    (gleiche Regeln wie der Export: Round-Trip-Mindestwert, Fremdstimme, ♪ je nach Einstellung)."""
+    try:
+        from modules import oneclick
+        return "+" if oneclick.classify(e)[0] == "hochwertig" else "-"
+    except Exception:
+        return ""
 
 
 def _music_label(e) -> str:
@@ -1118,7 +1129,7 @@ def handle_review_save(table_data, entries):
         e = entries[ei]
         if e.id not in current_by_id:
             continue  # zwischenzeitlich anderweitig entfernt -> nichts zu tun
-        delete_flag = bool(row[7])
+        delete_flag = bool(row[8])
         if delete_flag:
             clip_path = SEGMENTS_DIR / e.clip_filename
             if clip_path.exists():
@@ -1463,10 +1474,11 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                     t(DEFAULT_LANG, "review_col_nr"), t(DEFAULT_LANG, "review_col_source"),
                     t(DEFAULT_LANG, "review_col_transcript"), t(DEFAULT_LANG, "review_col_play"),
                     t(DEFAULT_LANG, "review_col_nisqa"), t(DEFAULT_LANG, "review_col_whisper"),
-                    t(DEFAULT_LANG, "review_col_music"), t(DEFAULT_LANG, "review_col_delete"),
+                    t(DEFAULT_LANG, "review_col_music"), t(DEFAULT_LANG, "review_col_class"),
+                    t(DEFAULT_LANG, "review_col_delete_icon"),
                 ],
-                datatype=["number", "str", "str", "str", "markdown", "markdown", "str", "bool"],
-                column_widths=["2.5%", "12%", "62%", "2%", "5.5%", "5.5%", "4%", "6.5%"],
+                datatype=["number", "str", "str", "str", "markdown", "markdown", "str", "str", "bool"],
+                column_widths=["2.5%", "12%", "63.8%", "2%", "5.5%", "5.5%", "4%", "2.5%", "2.2%"],
                 type="array", interactive=True, wrap=True, value=[],
             )
             reg(review_table, "headers6", None)
@@ -1818,7 +1830,7 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                 updates.append(gr.update(headers=[
                     t(lang, "review_col_nr"), t(lang, "review_col_source"), t(lang, "review_col_transcript"),
                     t(lang, "review_col_play"), t(lang, "review_col_nisqa"), t(lang, "review_col_whisper"),
-                    t(lang, "review_col_music"), t(lang, "review_col_delete"),
+                    t(lang, "review_col_music"), t(lang, "review_col_class"), t(lang, "review_col_delete_icon"),
                 ]))
             elif kind == "headers_speaker":
                 updates.append(gr.update(headers=[t(lang, "speaker_col_start"), t(lang, "speaker_col_end")]))

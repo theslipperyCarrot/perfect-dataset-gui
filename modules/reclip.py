@@ -52,8 +52,8 @@ def _foreign_trim(entry, rec, clip_path, source_path, language, threshold):
             return None
         words = entry.text.split()
         best = None   # (wer, n_start, n_end, text)
-        for a in range(0, 5 if ts is not None else 1):
-            for b in range(0, 5 if te is not None else 1):
+        for a in range(0, 13 if ts is not None else 1):
+            for b in range(0, 13 if te is not None else 1):
                 if a + b >= len(words):
                     continue
                 cand = " ".join(words[a:len(words) - b])
@@ -72,7 +72,7 @@ def _foreign_trim(entry, rec, clip_path, source_path, language, threshold):
         tmp_path.unlink(missing_ok=True)
     if score is None:
         return None
-    print(f"[reclip] {entry.id}: Fremdstimme gekürzt ({rec.get('status')}): {entry.start_s:.2f}-{entry.end_s:.2f} -> "
+    print(f"[reclip] {entry.id}: Fremdstimme-Kürzung berechnet ({rec.get('status')}): {entry.start_s:.2f}-{entry.end_s:.2f} -> "
           f"{ns:.2f}-{ne:.2f}, Wörter weg: Anfang {a}, Ende {b}; Score {entry.asr_confidence if entry.asr_confidence is None else round(entry.asr_confidence, 2)} -> {score:.2f}", flush=True)
     return score, cand_audio, sr, ns, ne, new_text, asr2
 
