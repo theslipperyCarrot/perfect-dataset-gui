@@ -533,7 +533,9 @@ def _class_mark(e) -> str:
     (gleiche Regeln wie der Export: Round-Trip-Mindestwert, Fremdstimme, ♪ je nach Einstellung)."""
     try:
         from modules import oneclick
-        return "+" if oneclick.classify(e)[0] == "hochwertig" else "-"
+        if oneclick.classify(e)[0] == "hochwertig":
+            return '<span style="color:#2a7;font-weight:bold;font-size:1.3em;">+</span>'
+        return '<span style="color:#d33;font-weight:bold;font-size:1.3em;">-</span>'
     except Exception:
         return ""
 
@@ -814,10 +816,8 @@ def _run_clipcheck(progress=None, only_pending: bool = True) -> str:
         if r["no_voice"]:
             return "Sprecher-Prüfung: keine Zielstimme vorhanden (Referenz in Tab 1 oder Auswahl in Tab 2b) — übersprungen."
         return ""
-    trimmable = sum(1 for e in load_manifest()
-                    if (lambda rec: rec and (rec.get("trim_start") is not None or rec.get("trim_end") is not None))(clip_speaker.flag_for(e)))
     return (f"Sprecher-Prüfung: {r['checked']} Clip(s) geprüft, {r['flagged']} mit Fremdstimme (👤)"
-            + (f", davon {trimmable} am Rand kürzbar (Neu-Zuschnitt)" if r["flagged"] else "") + ".")
+            + (f", davon {r.get('trimmable', 0)} beim Neu-Zuschnitt herausschneidbar" if r["flagged"] else ""))
 
 
 def handle_clipcheck(progress=gr.Progress()):
@@ -1477,8 +1477,8 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                     t(DEFAULT_LANG, "review_col_music"), t(DEFAULT_LANG, "review_col_class"),
                     t(DEFAULT_LANG, "review_col_delete_icon"),
                 ],
-                datatype=["number", "str", "str", "str", "markdown", "markdown", "str", "str", "bool"],
-                column_widths=["2.5%", "12%", "63.8%", "2%", "5.5%", "5.5%", "4%", "2.5%", "2.2%"],
+                datatype=["number", "str", "str", "str", "markdown", "markdown", "str", "markdown", "bool"],
+                column_widths=["2.5%", "12%", "62.5%", "2%", "5.5%", "5.5%", "4%", "2.5%", "3.5%"],
                 type="array", interactive=True, wrap=True, value=[],
             )
             reg(review_table, "headers6", None)

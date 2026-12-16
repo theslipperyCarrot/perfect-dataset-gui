@@ -20,7 +20,7 @@ from pathlib import Path
 # Semantisch: <1.0.0 solange kein vollständiger Echtdurchlauf (alle 5 Tabs,
 # echtes Audio) bestätigt wurde. Wird in Snapshot-Namen mit eingebettet,
 # siehe modules/snapshot.py, und im GUI-Header angezeigt.
-PROJECT_VERSION = "0.33.3"
+PROJECT_VERSION = "0.33.4"
 
 # --- Verzeichnisstruktur ---
 BASE_DIR = Path(__file__).resolve().parent
@@ -324,7 +324,7 @@ CLIPCHECK_HOP_S = 0.15
 CLIPCHECK_MIN_SIM = 0.10
 CLIPCHECK_MIN_SPEECH = 0.5
 CLIPCHECK_MAX_TRIM_S = 4.0
-CLIPCHECK_MIN_KEEP_S = 1.0
+CLIPCHECK_MIN_KEEP_S = 2.0   # = MIN_CLIP_DURATION_S: kürzere Clips entstehen durch das Herausschneiden nicht
 
 # --- One-Click-Dataset (seit 0.32.0) ---
 # ONECLICK_GOOD_MIN_SCORE: Round-Trip-Score, ab dem ein Clip in den Ordner "hochwertig" kommt

@@ -244,7 +244,7 @@ def check_all(entries, only_pending: bool = True, progress_cb=None, embed=None, 
     use_pitch = int(settings.get("CLIPPITCH_ENABLED")) == 1
     use_embed = int(settings.get("CLIPCHECK_EMBED")) == 1
     f0_tracker = f0_tracker or clip_pitch.track
-    checked = flagged = no_voice = 0
+    checked = flagged = no_voice = trimmable = 0
     mins = []
     audio_cache = {}
     tracks = {}
@@ -318,6 +318,8 @@ def check_all(entries, only_pending: bool = True, progress_cb=None, embed=None, 
                 mins.append(rec["min"])
             if rec["status"] != "ok":
                 flagged += 1
+                if rec.get("trim_start") is not None or rec.get("trim_end") is not None:
+                    trimmable += 1
                 tcut = ""
                 if rec.get("trim_start") is not None or rec.get("trim_end") is not None:
                     tcut = f", Schnitt {rec.get('trim_start')}–{rec.get('trim_end')}"
@@ -340,4 +342,4 @@ def check_all(entries, only_pending: bool = True, progress_cb=None, embed=None, 
               f"Median={q[2]:.2f} 75%={q[3]:.2f} (Schwelle {float(settings.get('CLIPCHECK_MIN_SIM')):.2f})", flush=True)
     print(f"[clipcheck] {checked} Clip(s) geprüft, {flagged} markiert "
           f"(Tonhöhe {'an' if use_pitch else 'aus'}, Einbettung {'an' if use_embed else 'aus'})", flush=True)
-    return {"checked": checked, "flagged": flagged, "no_voice": no_voice, "todo": len(todo)}
+    return {"checked": checked, "flagged": flagged, "no_voice": no_voice, "todo": len(todo), "trimmable": trimmable}
