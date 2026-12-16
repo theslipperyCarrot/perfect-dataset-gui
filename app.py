@@ -811,9 +811,14 @@ def _run_clipcheck(progress=None, only_pending: bool = True) -> str:
 
 def handle_clipcheck(progress=gr.Progress()):
     """Tab 4: Sprecher-Prüfung der Clips (nur neue/geänderte; Clips mit schon vorhandenem Ergebnis bleiben)."""
-    msg = _run_clipcheck(progress, only_pending=True)
     entries = load_manifest()
-    return entries, _review_table_rows(entries), msg or "Sprecher-Prüfung ist aus (Einstellungen: CLIPCHECK_ENABLED) oder es gibt keine Clips."
+    if not entries:
+        return entries, _review_table_rows(entries), "Keine Clips vorhanden."
+    if int(settings.get("CLIPCHECK_ENABLED")) != 1:
+        return entries, _review_table_rows(entries), "Sprecher-Prüfung ist aus (Einstellung CLIPCHECK_ENABLED = 0)."
+    msg = _run_clipcheck(progress, only_pending=False)     # Knopf = alle Clips neu prüfen (z. B. nach geänderten Einstellungen)
+    entries = load_manifest()
+    return entries, _review_table_rows(entries), msg or "Sprecher-Prüfung: nichts geprüft (keine Zielstimme vorhanden?)."
 
 
 def handle_reclip(progress=gr.Progress()):
@@ -947,6 +952,10 @@ def handle_oneclick(files, folder_files, ref_file, speaker_name, device, input_l
     new_paths = [f.name for f in (list(files or []) + list(folder_files or []))
                  if Path(f.name).suffix.lower() in AUDIO_EXTENSIONS]
     ref_path = _ref_paths(ref_file)
+    _chg = settings.changed()
+    yield say("Eigene Einstellungen (settings.json): " +
+              (", ".join(f"{k}={v}" for k, v in sorted(_chg.items())) if _chg
+               else "keine — es gelten die Werkseinstellungen. (Änderungen im Tab Einstellungen wirken erst nach „Speichern“.)"))
 
     # --- 0. Vorprüfung / frischer Lauf --------------------------------------------------
     have_raw = bool(list_raw_files())

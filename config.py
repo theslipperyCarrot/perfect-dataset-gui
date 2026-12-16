@@ -20,7 +20,7 @@ from pathlib import Path
 # Semantisch: <1.0.0 solange kein vollständiger Echtdurchlauf (alle 5 Tabs,
 # echtes Audio) bestätigt wurde. Wird in Snapshot-Namen mit eingebettet,
 # siehe modules/snapshot.py, und im GUI-Header angezeigt.
-PROJECT_VERSION = "0.33.0"
+PROJECT_VERSION = "0.33.2"
 
 # --- Verzeichnisstruktur ---
 BASE_DIR = Path(__file__).resolve().parent
@@ -301,14 +301,24 @@ SPEAKER_WINDOW_SELF = 1
 # Kurze Fenster jedes Clips werden mit dem Fingerabdruck der Zielstimme verglichen; Fenster unter
 # CLIPCHECK_MIN_SIM gelten als fremde Stimme (Einwürfe, Brummen am Clip-Rand). Markierte Clips bekommen in
 # Tab 4 "👤", landen im One-Click-Export in "zu_pruefen" und werden vom automatischen Neu-Zuschnitt am Rand
-# gekürzt (CLIPCHECK_TRIM = 1), wenn höchstens CLIPCHECK_MAX_TRIM_S wegfallen und mindestens
+# gekürzt (CLIPCHECK_TRIM = 0), wenn höchstens CLIPCHECK_MAX_TRIM_S wegfallen und mindestens
 # CLIPCHECK_MIN_KEEP_S übrig bleiben. CLIPCHECK_MIN_SPEECH: Mindest-Sprachanteil eines Fensters.
 # Erstwerte, nicht an echten Daten kalibriert (das Log nennt die Werte).
 CLIPCHECK_ENABLED = 1
+# Seit 0.33.2 zwei Verfahren: Tonhöhe/Pegel (modules/clip_pitch.py, Standard an) und die Stimm-Einbettung
+# (CLIPCHECK_EMBED, Standard aus: bei 0,7-s-Fenstern zu ungenau, siehe 0.33.1). CLIPPITCH_SEMITONES: ab so vielen
+# Halbtönen Abstand zum Referenz-Grundton der Quelldatei gilt ein stimmhafter Abschnitt als fremd (12 = eine Oktave;
+# Frau ~200 Hz vs. Mann ~100 Hz = 12). CLIPPITCH_MIN_S: Mindestlänge des Abschnitts.
+# CLIPPITCH_EDGE_S: liegt er so nah am Clip-Rand, gilt er als Rand-Einwurf (kürzbar).
+CLIPCHECK_EMBED = 0
+CLIPPITCH_ENABLED = 1
+CLIPPITCH_SEMITONES = 8.0
+CLIPPITCH_MIN_S = 0.15
+CLIPPITCH_EDGE_S = 0.35
 CLIPCHECK_TRIM = 1
 CLIPCHECK_WINDOW_S = 0.7
 CLIPCHECK_HOP_S = 0.15
-CLIPCHECK_MIN_SIM = 0.35
+CLIPCHECK_MIN_SIM = 0.10
 CLIPCHECK_MIN_SPEECH = 0.5
 CLIPCHECK_MAX_TRIM_S = 2.5
 CLIPCHECK_MIN_KEEP_S = 1.0

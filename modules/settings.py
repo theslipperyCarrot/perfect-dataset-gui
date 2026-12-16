@@ -76,6 +76,11 @@ SETTINGS_SPEC = {
     "SPEAKER_WINDOW_SELF": (config.SPEAKER_WINDOW_SELF, 0, 1, 1, "speaker", 0),
     "CLIPCHECK_ENABLED": (config.CLIPCHECK_ENABLED, 0, 1, 1, "speaker", 0),
     "CLIPCHECK_TRIM": (config.CLIPCHECK_TRIM, 0, 1, 1, "speaker", 0),
+    "CLIPCHECK_EMBED": (config.CLIPCHECK_EMBED, 0, 1, 1, "speaker", 0),
+    "CLIPPITCH_ENABLED": (config.CLIPPITCH_ENABLED, 0, 1, 1, "speaker", 0),
+    "CLIPPITCH_SEMITONES": (config.CLIPPITCH_SEMITONES, 3.0, 20.0, 0.5, "speaker", 1),
+    "CLIPPITCH_MIN_S": (config.CLIPPITCH_MIN_S, 0.1, 1.0, 0.05, "speaker", 2),
+    "CLIPPITCH_EDGE_S": (config.CLIPPITCH_EDGE_S, 0.1, 1.0, 0.05, "speaker", 2),
     "CLIPCHECK_WINDOW_S": (config.CLIPCHECK_WINDOW_S, 0.4, 2.0, 0.05, "speaker", 2),
     "CLIPCHECK_HOP_S": (config.CLIPCHECK_HOP_S, 0.05, 1.0, 0.05, "speaker", 2),
     "CLIPCHECK_MIN_SIM": (config.CLIPCHECK_MIN_SIM, 0.0, 0.8, 0.05, "speaker", 2),
@@ -129,6 +134,11 @@ def get(name: str):
 
 def get_all() -> dict:
     return {name: get(name) for name in SETTINGS_SPEC}
+
+
+def changed() -> dict:
+    """Nur die Werte, die von der Werkseinstellung abweichen (für das Protokoll)."""
+    return dict(_overrides)
 
 
 def get_defaults() -> dict:

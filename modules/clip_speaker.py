@@ -85,7 +85,11 @@ def describe(rec) -> str:
     """Text für Gründe-Liste (Export, pruefliste.csv)."""
     names = {"start": "am Anfang", "end": "am Ende", "both": "an Anfang und Ende",
              "mid": "mitten im Clip", "all": "im ganzen Clip"}
-    return f"Fremdstimme {names.get(rec.get('status'), '')} (min. Ähnlichkeit {rec.get('min', 0):.2f})".replace("  ", " ")
+    pos = names.get(rec.get("status"), "")
+    if rec.get("by") == "pitch" and rec.get("pitch"):
+        sg = rec["pitch"][0]
+        return f"Fremdstimme {pos} (Tonhöhe {sg['hz']:.0f} Hz statt {rec.get('ref_hz', 0):.0f} Hz)".replace("  ", " ")
+    return f"Fremdstimme {pos} (min. Ähnlichkeit {rec.get('min') or 0:.2f})".replace("  ", " ")
 
 
 # ---------------------------------------------------------------------
@@ -226,47 +230,102 @@ def centroid_for_source(source_file: str):
     return None, None
 
 
-def check_all(entries, only_pending: bool = True, progress_cb=None, embed=None, loader=None) -> dict:
+def check_all(entries, only_pending: bool = True, progress_cb=None, embed=None, loader=None, f0_tracker=None) -> dict:
     """Prüft Clips und schreibt clipcheck.json. only_pending: nur neue/geänderte Clips.
-    Gibt {"checked", "flagged", "skipped", "no_voice"} zurück. Das Modell wird danach freigegeben."""
+    Zwei Verfahren (seit 0.33.2): Tonhöhe/Pegel (modules/clip_pitch.py, CLIPPITCH_ENABLED) und die
+    Stimm-Einbettung (CLIPCHECK_EMBED, braucht eine Zielstimme). Gibt
+    {"checked", "flagged", "no_voice", "todo"} zurück. Das Stimm-Modell wird danach freigegeben."""
+    from modules import clip_pitch
     flags = load_flags()
     known = {e.clip_filename for e in entries}
     flags = {k: v for k, v in flags.items() if k in known}      # gelöschte Clips aufräumen
-    todo = []
-    for e in entries:
-        if only_pending and flag_for(e, flags) is not None:
-            continue
-        todo.append(e)
+    todo = [e for e in entries if not (only_pending and flag_for(e, flags) is not None)]
     loader = loader or speaker_select.load_audio_16k
+    use_pitch = int(settings.get("CLIPPITCH_ENABLED")) == 1
+    use_embed = int(settings.get("CLIPCHECK_EMBED")) == 1
+    f0_tracker = f0_tracker or clip_pitch.track
     checked = flagged = no_voice = 0
     mins = []
+    audio_cache = {}
+    tracks = {}
     try:
+        # --- Durchgang 1: Tonhöhen-Verlauf je Clip, Referenz-Grundton je Quelldatei -------------
+        if use_pitch:
+            for i, e in enumerate(todo, start=1):
+                clip = Path(config.SEGMENTS_DIR) / e.clip_filename
+                if not clip.exists():
+                    continue
+                try:
+                    tr = f0_tracker(loader(clip))
+                except Exception as ex:
+                    print(f"[clipcheck] {e.id}: Tonhöhe fehlgeschlagen ({type(ex).__name__}: {ex})", flush=True)
+                    continue
+                tracks[e.clip_filename] = tr
+                if progress_cb and (i % 10 == 0 or i == len(todo)):
+                    progress_cb(i, len(todo) * 2)
+        f0_by_file = {}
+        for fn, rec in flags.items():
+            if rec.get("f0"):
+                f0_by_file.setdefault(rec.get("src", ""), []).append(rec["f0"])
+        for e in todo:
+            tr = tracks.get(e.clip_filename)
+            if tr is not None:
+                v = clip_pitch.clip_f0(tr)
+                if v:
+                    f0_by_file.setdefault(e.source_file, []).append(v)
+        refs = {src: clip_pitch.reference_f0(v) for src, v in f0_by_file.items()}
+        for src, r in refs.items():
+            if r:
+                print(f"[clipcheck] Referenz-Grundton {src}: {r:.0f} Hz (aus {len(f0_by_file[src])} Clips)", flush=True)
+        # --- Durchgang 2: Auswertung ---------------------------------------------------------
         for i, e in enumerate(todo, start=1):
             clip = Path(config.SEGMENTS_DIR) / e.clip_filename
-            cent, kind = centroid_for_source(e.source_file)
-            if cent is None or not clip.exists():
-                no_voice += 1
+            if not clip.exists():
                 continue
-            try:
-                rec = analyze_clip_audio(loader(clip), cent, embed=embed)
-            except Exception as ex:
-                print(f"[clipcheck] {e.id}: Fehler {type(ex).__name__}: {ex}", flush=True)
-                continue
+            rec = {"status": "ok", "min": None, "median": None, "foreign_s": 0.0, "trim_start": None, "trim_end": None}
+            tr = tracks.get(e.clip_filename)
+            ref_hz = refs.get(e.source_file)
+            info = ""
+            if use_embed:
+                cent, kind = centroid_for_source(e.source_file)
+                if cent is None:
+                    no_voice += 1
+                else:
+                    try:
+                        rec = analyze_clip_audio(loader(clip), cent, embed=embed)
+                        rec["ref"] = kind
+                    except Exception as ex:
+                        print(f"[clipcheck] {e.id}: Fehler {type(ex).__name__}: {ex}", flush=True)
+            if tr is not None:
+                rec["f0"] = clip_pitch.clip_f0(tr)
+                if ref_hz:
+                    prec = clip_pitch.evaluate(tr, ref_hz)
+                    rec["ref_hz"] = round(ref_hz, 1)
+                    if prec["segments"]:
+                        rec["pitch"] = prec["segments"]
+                        info = "; Tonhöhe: " + ", ".join(
+                            f"{sg['t0']:.2f}-{sg['t1']:.2f} s {sg['hz']:.0f} Hz ({sg['st']:+.0f} st, Pegel {sg['rel_db']:+.0f} dB)"
+                            for sg in prec["segments"])
+                    if prec["status"] != "ok" and (rec["status"] == "ok" or
+                                                   (rec.get("trim_start") is None and rec.get("trim_end") is None)):
+                        rec.update({"status": prec["status"], "foreign_s": max(rec.get("foreign_s", 0), prec["foreign_s"]),
+                                    "trim_start": prec["trim_start"], "trim_end": prec["trim_end"], "by": "pitch"})
             rec["sig"] = clip_sig(clip)
-            rec["ref"] = kind
+            rec["src"] = e.source_file
             flags[e.clip_filename] = rec
             checked += 1
-            if rec["min"] is not None:
+            if rec.get("min") is not None:
                 mins.append(rec["min"])
             if rec["status"] != "ok":
                 flagged += 1
-                tr = ""
+                tcut = ""
                 if rec.get("trim_start") is not None or rec.get("trim_end") is not None:
-                    tr = f", Schnitt {rec.get('trim_start')}–{rec.get('trim_end')}"
-                print(f"[clipcheck] {e.id}: Fremdstimme ({rec['status']}), min {rec['min']:.2f}, "
-                      f"Median {rec['median']:.2f}, fremd {rec['foreign_s']:.2f} s{tr}", flush=True)
+                    tcut = f", Schnitt {rec.get('trim_start')}–{rec.get('trim_end')}"
+                mn = "" if rec.get("min") is None else f", min {rec['min']:.2f}, Median {rec['median']:.2f}"
+                print(f"[clipcheck] {e.id}: Fremdstimme ({rec['status']}{', Tonhöhe' if rec.get('by') == 'pitch' else ''})"
+                      f"{mn}, fremd {rec['foreign_s']:.2f} s{tcut}{info}", flush=True)
             if progress_cb and (i % 10 == 0 or i == len(todo)):
-                progress_cb(i, len(todo))
+                progress_cb(len(todo) + i, len(todo) * 2)
             if checked % 25 == 0:
                 save_flags(flags)
     finally:
@@ -277,7 +336,8 @@ def check_all(entries, only_pending: bool = True, progress_cb=None, embed=None, 
             pass
     if mins:
         q = np.percentile(mins, [5, 25, 50, 75])
-        print(f"[clipcheck] {checked} Clip(s) geprüft, {flagged} markiert; kleinster Fensterwert je Clip: "
-              f"5%={q[0]:.2f} 25%={q[1]:.2f} Median={q[2]:.2f} 75%={q[3]:.2f} "
-              f"(Schwelle {float(settings.get('CLIPCHECK_MIN_SIM')):.2f})", flush=True)
+        print(f"[clipcheck] Einbettung: kleinster Fensterwert je Clip: 5%={q[0]:.2f} 25%={q[1]:.2f} "
+              f"Median={q[2]:.2f} 75%={q[3]:.2f} (Schwelle {float(settings.get('CLIPCHECK_MIN_SIM')):.2f})", flush=True)
+    print(f"[clipcheck] {checked} Clip(s) geprüft, {flagged} markiert "
+          f"(Tonhöhe {'an' if use_pitch else 'aus'}, Einbettung {'an' if use_embed else 'aus'})", flush=True)
     return {"checked": checked, "flagged": flagged, "no_voice": no_voice, "todo": len(todo)}
