@@ -48,6 +48,11 @@ def create_snapshot(label: str = "") -> str:
     for sub, src in DATA_SUBDIRS.items():
         if src.exists():
             shutil.copytree(src, target / sub)
+    try:
+        from modules import exit_cleanup
+        exit_cleanup.mark_saved("snapshot")    # 0.34.0: Lauf gilt nach dem Snapshot als gesichert
+    except Exception:
+        pass
     return name
 
 
