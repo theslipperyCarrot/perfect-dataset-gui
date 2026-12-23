@@ -126,11 +126,17 @@ def _load_audio_any(source: Path):
         # braucht mehr als ~1 MB/s -> deutlich darüber = Header hat gelogen.
         return implied_bytes_per_s < 1_000_000
 
-    for name, loader in [
+    stages = [
         ("soundfile/librosa", lambda: _to_mono_pair(*librosa.load(str(source), sr=None, mono=False))),
         ("FFmpeg (pydub)", lambda: _load_with_pydub(source)),
         ("manuelles Header-Parsing", lambda: _load_raw_pcm_fallback(source)),
-    ]:
+    ]
+    # 0.35.1: Komprimierte Formate (MP3, M4A/M4B, AAC, WMA ...) laufen zuerst über FFmpeg — der soundfile/librosa-Versuch
+    # scheiterte dort jedes Mal und erzeugte nur die Meldung "fehlgeschlagen/unplausibel ... versuche nächste Stufe".
+    compressed = source.suffix.lower() in {".mp3", ".m4a", ".m4b", ".aac", ".wma", ".mp4", ".opus"}
+    if compressed:
+        stages = [stages[1], stages[0], stages[2]]
+    for name, loader in stages:
         try:
             audio_mono, sr = loader()
             if _is_plausible(audio_mono, sr):

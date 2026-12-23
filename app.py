@@ -186,7 +186,7 @@ def _processed_table_rows():
     return [[i + 1, f.name, False] for i, f in enumerate(files)]
 
 
-def handle_demucs_run(steps, engine, music_mode, progress=gr.Progress()):
+def handle_demucs_run(steps, engine, music_mode, progress=gr.Progress(), prescreen=False):
     raw_files = list_raw_files()
     if not raw_files:
         return "-", _processed_table_rows()
@@ -215,15 +215,25 @@ def handle_demucs_run(steps, engine, music_mode, progress=gr.Progress()):
         progress((state["i"] - 1) / state["total"], desc=f"({state['i']}/{state['total']}) {name}: {msg}")
 
     process_fn = uvr_process_files if engine == "uvr" else demucs_process_files
+    extra, pre_lines = {}, []
+    if prescreen and do_separate and engine == "uvr" and int(settings.get("PRESCREEN_ENABLED")) == 1:
+        # 0.35.1: Musik-Schnelltest — UVR nur für Dateien mit Musik
+        from modules import music_prescreen
+
+        def _pcb(i, total, fn):
+            progress(0.0, desc=f"Musik-Schnelltest ({i}/{total}) {fn}")
+        progress(0, desc="Musik-Schnelltest ...")
+        decisions, pre_lines = music_prescreen.screen_files(raw_files, progress_cb=_pcb)
+        extra["separate_per_file"] = {k: (v == "separate") for k, v in decisions.items()}
     set_stage_callback(_stage)
     try:
         results = process_fn(
             raw_files, denoise=do_denoise, music_mode=music_mode, progress_cb=_cb,
-            separate=do_separate, breath=do_breath, pausefill=do_pausefill,
+            separate=do_separate, breath=do_breath, pausefill=do_pausefill, **extra,
         )
     finally:
         set_stage_callback(None)
-    lines = []
+    lines = list(pre_lines)
     for r in results:
         if r.success:
             suffix = f" ({r.info})" if r.info else ""
@@ -1016,7 +1026,8 @@ def handle_oneclick(files, folder_files, ref_file, speaker_name, device, input_l
     # --- 3. Tab 2 (Standard) -----------------------------------------------------------------
     try:
         out, _ = handle_demucs_run(oneclick.DEFAULT_STEPS, oneclick.DEFAULT_ENGINE, oneclick.DEFAULT_MUSIC_MODE,
-                                   progress=oneclick.StageProgress(progress, 0.02, 0.55, "3/7 Audio bereinigen"))
+                                   progress=oneclick.StageProgress(progress, 0.02, 0.55, "3/7 Audio bereinigen"),
+                                   prescreen=True)
     except Exception as e:
         import traceback
         traceback.print_exc()
@@ -1024,7 +1035,9 @@ def handle_oneclick(files, folder_files, ref_file, speaker_name, device, input_l
         return
     n_proc = len(list_processed_files())
     fails = [l for l in out.splitlines() if l.startswith("✗")]
+    pre = [l for l in out.splitlines() if l.startswith("Musik-Schnelltest") or l.startswith("[prescreen]")]
     yield say(f"3/7 Audio bereinigen (UVR, Denoise, Pausen säubern, Atem): {n_proc} Datei(en) fertig." +
+              ("".join("\n   " + l for l in pre) if pre else "") +
               ("".join("\n   " + l for l in fails) if fails else ""))
     if not n_proc:
         yield say("✗ Keine bereinigte Datei — Abbruch. (Läuft der UVR-Server? siehe START.sh)")

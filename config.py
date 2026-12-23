@@ -20,7 +20,7 @@ from pathlib import Path
 # Semantisch: <1.0.0 solange kein vollständiger Echtdurchlauf (alle 5 Tabs,
 # echtes Audio) bestätigt wurde. Wird in Snapshot-Namen mit eingebettet,
 # siehe modules/snapshot.py, und im GUI-Header angezeigt.
-PROJECT_VERSION = "0.35.0"
+PROJECT_VERSION = "0.35.1"
 
 # --- Verzeichnisstruktur ---
 BASE_DIR = Path(__file__).resolve().parent
@@ -346,6 +346,19 @@ ONECLICK_RECLIP = 1
 PERFECT_XTTS_MIN = 120
 PERFECT_RVC_MIN = 60
 ONECLICK_EXPORT_MODE = 0
+# Musik-Schnelltest vor UVR (0.35.1, nur One-Click mit UVR; siehe modules/music_prescreen.py).
+# PRESCREEN_ENABLED: 1 = erst prüfen, welche Dateien Musik enthalten, und nur diese trennen.
+# PRESCREEN_EDGE_S: Anfang und Ende jeder Datei, die immer per UVR-Stichprobe geprüft werden.
+# PRESCREEN_MAX_PROBE_S: Obergrenze der Stichprobe je Datei (Sekunden). PRESCREEN_MIN_DYN_DB: Sprache hat Pausen;
+# ein 4-s-Fenster mit kleinerem Abstand zwischen laut und leise als dieser Wert ist verdächtig (größer = misstrauischer).
+# PRESCREEN_MIN_WINDOWS: so viele 0,5-s-Fenster mit Musik in der Stichprobe -> volle Trennung.
+# PRESCREEN_FULL_FRAC: ist mehr als dieser Anteil der Datei verdächtig, wird gleich ganz getrennt.
+PRESCREEN_ENABLED = 1
+PRESCREEN_EDGE_S = 45
+PRESCREEN_MAX_PROBE_S = 300
+PRESCREEN_MIN_DYN_DB = 25.0
+PRESCREEN_MIN_WINDOWS = 3
+PRESCREEN_FULL_FRAC = 0.6
 
 # --- CTC-Check (seit 0.28.0, läuft im Round-Trip-Knopf mit) ---
 # Erzwungene Ausrichtung des Transkripts (wav2vec2-CTC, dasselbe Modell wie

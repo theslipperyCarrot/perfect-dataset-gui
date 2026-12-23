@@ -106,6 +106,12 @@ SETTINGS_SPEC = {
     "ONECLICK_RECLIP": (config.ONECLICK_RECLIP, 0, 1, 1, "export", 0),
     "PERFECT_XTTS_MIN": (config.PERFECT_XTTS_MIN, 0, 1000, 5, "export", 0),
     "PERFECT_RVC_MIN": (config.PERFECT_RVC_MIN, 0, 1000, 5, "export", 0),
+    "PRESCREEN_ENABLED": (config.PRESCREEN_ENABLED, 0, 1, 1, "music", 0),
+    "PRESCREEN_EDGE_S": (config.PRESCREEN_EDGE_S, 5, 300, 5, "music", 0),
+    "PRESCREEN_MAX_PROBE_S": (config.PRESCREEN_MAX_PROBE_S, 60, 3600, 30, "music", 0),
+    "PRESCREEN_MIN_DYN_DB": (config.PRESCREEN_MIN_DYN_DB, 5.0, 50.0, 1.0, "music", 0),
+    "PRESCREEN_MIN_WINDOWS": (config.PRESCREEN_MIN_WINDOWS, 1, 20, 1, "music", 0),
+    "PRESCREEN_FULL_FRAC": (config.PRESCREEN_FULL_FRAC, 0.1, 1.0, 0.05, "music", 2),
     "ONECLICK_EXPORT_MODE": (config.ONECLICK_EXPORT_MODE, 0, 1, 1, "export", 0),
     "TARGET_LUFS": (config.TARGET_LUFS, -36.0, -10.0, 0.5, "export", 1),
 }

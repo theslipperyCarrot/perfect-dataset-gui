@@ -120,6 +120,37 @@ def _separate_all(raw_path: Path, timeout: float = 600.0) -> tuple:
     return vocals_audio, other_audio, result_sr, skip_fraction
 
 
+def separate_buffer(mono: np.ndarray, sr: int, timeout: float = 600.0) -> tuple:
+    """Trennt einen Mono-Puffer über den separator_server (für den Musik-Schnelltest, 0.35.1).
+    Gibt (vocals, other, sr) zurück; keine Stille-Vorprüfung, kein Wiederaufbau."""
+    timeout = max(timeout, 3.0 * (len(mono) / sr) + 300.0)
+    buf = io.BytesIO()
+    sf.write(buf, mono, sr, format="WAV", subtype="PCM_16")
+    from modules.denoise import free_gpu_servers
+    resp = None
+    for attempt in (1, 2):
+        buf.seek(0)
+        resp = requests.post(SEPARATOR_SERVER_URL, files={"file": ("probe.wav", buf, "audio/wav")},
+                             data={"model": SEPARATOR_MODEL}, timeout=timeout)
+        if resp.status_code < 500 or attempt == 2:
+            break
+        free_gpu_servers()
+    resp.raise_for_status()
+    vocals = other = None
+    rsr = sr
+    with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
+        for name in zf.namelist():
+            audio, rsr = sf.read(io.BytesIO(zf.read(name)), always_2d=True)
+            audio = audio.mean(axis=1).astype(np.float32)
+            if "vocals" in name.lower():
+                vocals = audio
+            else:
+                other = audio
+    if vocals is None:
+        raise RuntimeError("separator_server hat kein 'vocals'-Stem zurückgegeben")
+    return vocals, (other if other is not None else np.zeros_like(vocals)), rsr
+
+
 def process_file(
     raw_path: Path, target_sr: int = WORKING_SAMPLE_RATE, denoise: bool = True,
     music_mode: str = "remove_music", separate: bool = True, breath: bool = None, pausefill: bool = None,
@@ -152,6 +183,7 @@ def process_file(
 def process_files(
     raw_paths: list, target_sr: int = WORKING_SAMPLE_RATE, denoise: bool = True,
     progress_cb=None, music_mode: str = "remove_music", separate: bool = True, breath: bool = None, pausefill: bool = None,
+    separate_per_file: dict = None,
 ) -> list:
     """progress_cb(index_1_based, total, filename) wird nach jeder Datei aufgerufen,
     damit die GUI einen Fortschrittsbalken anzeigen kann."""
@@ -160,8 +192,10 @@ def process_files(
     from modules.denoise import free_gpu_servers
     for i, p in enumerate(raw_paths, start=1):
         free_gpu_servers()  # 0.28.3: vor jeder Datei VRAM der Hilfsserver freigeben
+        # 0.35.1: Musik-Schnelltest kann die Trennung für einzelne Dateien abschalten ({Dateiname: True/False})
+        sep_here = separate and (separate_per_file or {}).get(p.name, True)
         results.append(process_file(p, target_sr=target_sr, denoise=denoise, music_mode=music_mode,
-                                        separate=separate, breath=breath, pausefill=pausefill))
+                                        separate=sep_here, breath=breath, pausefill=pausefill))
         if progress_cb:
             progress_cb(i, total, p.name)
     return results
