@@ -133,6 +133,100 @@ def export_package(speaker_name: str = "", base: Path = None) -> dict:
     if result["errors"]:
         info += ["", "Fehler:", *[f"  {x}" for x in result["errors"]]]
     (folder / "export_info.txt").write_text("\n".join(info) + "\n", encoding="utf-8")
+    try:
+        from modules import exit_cleanup
+        exit_cleanup.mark_saved("export")      # 0.34.0: Lauf gilt nach dem Export als gesichert (Beenden ohne Nachfrage)
+    except Exception:
+        pass
+    return result
+
+
+def quality_score(e) -> float:
+    """Rangwert eines Clips für den "perfekten Datensatz" (0.35.0): Round-Trip (Text passt zum Audio) zählt 70 %,
+    NISQA (Audioqualität, 1–5 → 0–1) 30 %. Fehlt NISQA, zählt nur der Round-Trip."""
+    rt = float(e.asr_confidence or 0.0)
+    if e.nisqa_mos is None:
+        return rt
+    return 0.7 * rt + 0.3 * max(0.0, min(1.0, (float(e.nisqa_mos) - 1.0) / 4.0))
+
+
+def select_best(entries: list, target_s: float) -> list:
+    """Wählt die besten Clips bis ca. target_s Sekunden Gesamtlänge. Reihenfolge der Rückgabe = Eingabe.
+    1) Passt alles hinein, werden alle genommen.
+    2) Sonst bekommt jede Quelldatei ein Zeitbudget proportional zu ihrem Anteil an der Gesamtlänge
+       (Vielfalt: nicht alles aus einer Aufnahme), darin zählt die Rangliste (quality_score).
+    3) Übrige Budgets (Quellen mit zu wenig guten Clips) werden mit den global besten noch freien Clips aufgefüllt."""
+    entries = list(entries)
+    total = sum(e.duration_s for e in entries)
+    if target_s <= 0 or total <= target_s:
+        return entries
+    by_src = {}
+    for e in entries:
+        by_src.setdefault(e.source_file, []).append(e)
+    chosen, used = set(), 0.0
+    for src, es in by_src.items():
+        budget = target_s * sum(e.duration_s for e in es) / total
+        acc = 0.0
+        for e in sorted(es, key=lambda x: -quality_score(x)):
+            if acc + e.duration_s <= budget:
+                chosen.add(e.id)
+                acc += e.duration_s
+        used += acc
+    for e in sorted(entries, key=lambda x: -quality_score(x)):
+        if e.id not in chosen and used + e.duration_s <= target_s:
+            chosen.add(e.id)
+            used += e.duration_s
+    return [e for e in entries if e.id in chosen]
+
+
+def export_perfect(speaker_name: str = "", base: Path = None, xtts_min: float = None, rvc_min: float = None) -> dict:
+    """"Perfekter Datensatz" (0.35.0): nur Clips der Klasse hochwertig (oneclick.classify), begrenzt auf eine
+    sinnvolle Gesamtmenge — XTTS PERFECT_XTTS_MIN Minuten, RVC PERFECT_RVC_MIN Minuten (RVC ist eine Teilmenge der
+    XTTS-Auswahl, also die jeweils besten). Ordner output/<Sprecher>_<Datum>_<Zeit>/{XTTS,RVC}/ + export_info.txt.
+    Dateinummern entsprechen der Spalte # in Tab 4."""
+    from modules import oneclick
+    entries = load_manifest()
+    result = {"folder": None, "available": 0, "available_s": 0.0, "xtts": 0, "xtts_s": 0.0, "rvc": 0, "rvc_s": 0.0,
+              "xtts_limit_min": 0.0, "rvc_limit_min": 0.0, "review": 0, "errors": [], "notes": []}
+    if not entries:
+        return result
+    xtts_min = float(settings.get("PERFECT_XTTS_MIN") if xtts_min is None else xtts_min)
+    rvc_min = float(settings.get("PERFECT_RVC_MIN") if rvc_min is None else rvc_min)
+    result["xtts_limit_min"], result["rvc_limit_min"] = xtts_min, rvc_min
+    good = [e for e in entries if oneclick.classify(e)[0] == "hochwertig"]
+    result["review"] = len(entries) - len(good)
+    result["available"], result["available_s"] = len(good), sum(e.duration_s for e in good)
+    if not good:
+        return result
+    names = _export_names(entries)
+    xs = select_best(good, xtts_min * 60.0)
+    rs = select_best(xs, rvc_min * 60.0)
+    folder = make_output_folder(speaker_name, base)
+    result["folder"] = folder
+    _x, _skipped, xerr = export_xtts(xs, folder / "XTTS", names=names)
+    _r, rerr = export_rvc(rs, folder / "RVC", names=names)
+    result["errors"] = xerr + rerr
+    result.update(xtts=len(xs), xtts_s=sum(e.duration_s for e in xs), rvc=len(rs), rvc_s=sum(e.duration_s for e in rs))
+    info = [
+        f"Perfect Dataset GUI {PROJECT_VERSION} — Perfekter Datensatz",
+        f"Erstellt: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+        f"Sprecher: {speaker_name.strip() or '-'}",
+        f"Verfügbar (hochwertig): {result['available']} Clips ({result['available_s'] / 60:.1f} min); "
+        f"nicht hochwertig (nicht exportiert): {result['review']}",
+        f"XTTS: {result['xtts']} Clips ({result['xtts_s'] / 60:.1f} min), begrenzt auf {xtts_min:g} min",
+        f"RVC: {result['rvc']} Clips ({result['rvc_s'] / 60:.1f} min), begrenzt auf {rvc_min:g} min",
+        f"Auswahl: Rangwert = 0,7 × Round-Trip + 0,3 × NISQA; Budget je Quelldatei proportional zur Länge.",
+        f"Schwelle hochwertig: Round-Trip >= {settings.get('ONECLICK_GOOD_MIN_SCORE'):.2f}",
+        f"Ziel-Lautstärke der Clips: {settings.get('TARGET_LUFS')} LUFS",
+    ]
+    if result["errors"]:
+        info += ["", "Fehler:", *[f"  {x}" for x in result["errors"]]]
+    (folder / "export_info.txt").write_text("\n".join(info) + "\n", encoding="utf-8")
+    try:
+        from modules import exit_cleanup
+        exit_cleanup.mark_saved("export")
+    except Exception:
+        pass
     return result
 
 
@@ -222,4 +316,9 @@ def export_split(speaker_name: str = "", base: Path = None) -> dict:
     if result["errors"]:
         info += ["", "Fehler:", *[f"  {x}" for x in result["errors"]]]
     (folder / "export_info.txt").write_text("\n".join(info) + "\n", encoding="utf-8")
+    try:
+        from modules import exit_cleanup
+        exit_cleanup.mark_saved("export")      # 0.34.0: Lauf gilt nach dem Export als gesichert (Beenden ohne Nachfrage)
+    except Exception:
+        pass
     return result

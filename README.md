@@ -69,6 +69,10 @@ transcribe → round-trip → automatic re-cut → export into **two folders**: 
 the reason per clip). The result also stays in Tab 4 for manual checks; "Export into two folders"
 in Tab 5 repeats the split export after corrections. Not calibrated — the thresholds are in Settings (group Export).
 
+**Perfect dataset export (0.35.0)** — Tab 5 has three exports: *Export perfect dataset* (only clips of class `hochwertig`, best first, limited to `PERFECT_XTTS_MIN` = 120 min for XTTS and `PERFECT_RVC_MIN` = 60 min for RVC, spread across the source files), *Export all data* and *Export all data into two folders*. One-Click now exports the perfect dataset (`ONECLICK_EXPORT_MODE` = 1 restores the two-folder export). The log states how far the amount was limited.
+
+**Quit button + clean exit (0.34.0)** — On exit (Ctrl+C, closing the terminal, new "⏻ Quit" button in Tab 5) the active run is deleted so the GUI starts clean next time (setting `CLEAN_ON_EXIT`: 1 = delete, 0 = keep, 2 = delete only if saved). "Saved" = a snapshot or export was made after the last change; if not, the Quit button asks whether to create a snapshot first. Older runs, snapshots, `output/` and settings are never deleted. Ctrl+C does not ask.
+
 **Speaker check of clips + several reference files (0.33.0)** — The reference field in Tab 1 accepts
 one or *several* files (e.g. many short clips from an earlier run; 15–60 s in total is best). After
 cutting, every clip is checked in short windows against the target voice of its source file; clips
@@ -256,6 +260,10 @@ transkribieren → Round-Trip → automatisch neu schneiden → Export in **zwei
 (Round-Trip-Score ≥ `ONECLICK_GOOD_MIN_SCORE`, kein ♪) und `zu_pruefen/` (mit `pruefliste.csv`, Grund je Clip).
 Das Ergebnis bleibt zur Nachkontrolle in Tab 4; „Export in zwei Ordner“ in Tab 5 wiederholt den geteilten
 Export nach Korrekturen. Nicht kalibriert — die Schwellen stehen in den Einstellungen (Gruppe Export).
+
+**Export „Perfekter Datensatz“ (0.35.0)** — Tab 5 hat drei Exporte: *Perfekten Datensatz exportieren* (nur Clips der Klasse `hochwertig`, die besten zuerst, begrenzt auf `PERFECT_XTTS_MIN` = 120 min für XTTS und `PERFECT_RVC_MIN` = 60 min für RVC, über die Quelldateien verteilt), *Export aller Daten* und *Export aller Daten in zwei Ordner*. One-Click exportiert jetzt den perfekten Datensatz (`ONECLICK_EXPORT_MODE` = 1 stellt den Export in zwei Ordner wieder her). Das Log nennt, auf welche Menge begrenzt wurde.
+
+**Beenden-Knopf + sauberes Beenden (0.34.0)** — Beim Beenden (Strg+C, Terminal schließen, neuer Knopf „⏻ Beenden“ in Tab 5) wird der aktive Lauf gelöscht, damit die GUI beim nächsten Start sauber ist (Einstellung `CLEAN_ON_EXIT`: 1 = löschen, 0 = behalten, 2 = nur löschen, wenn gesichert). „Gesichert“ = nach der letzten Änderung wurde ein Snapshot oder Export gemacht; sonst fragt der Knopf, ob vorher ein Snapshot erstellt werden soll. Ältere Läufe, Snapshots, `output/` und Einstellungen werden nie gelöscht. Strg+C fragt nicht nach.
 
 **Sprecher-Prüfung der Clips + mehrere Referenz-Dateien (0.33.0)** — Das Referenz-Feld in Tab 1 nimmt eine
 oder *mehrere* Dateien (z. B. viele kurze Clips aus einem früheren Lauf; insgesamt 15–60 s sind ideal).

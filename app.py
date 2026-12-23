@@ -24,6 +24,7 @@ from pathlib import Path
 from modules.audio_io import import_audio_files, list_raw_files
 from modules.reset import reset_all, prune_old_runs
 from modules import runs as runs_mod
+from modules import exit_cleanup
 from modules.separation_common import set_stage_callback
 from modules.snapshot import create_snapshot, list_snapshots, restore_snapshot, delete_snapshot
 from modules.demucs_separation import process_files as demucs_process_files, list_processed_files
@@ -1076,18 +1077,20 @@ def handle_oneclick(files, folder_files, ref_file, speaker_name, device, input_l
     # --- 7. Export in zwei Ordner --------------------------------------------------------------
     progress(0.97, desc="7/7 Export")
     try:
-        from export.export_package import export_split
-        res = export_split(speaker_name)
+        from export.export_package import export_split, export_perfect
+        perfect = int(settings.get("ONECLICK_EXPORT_MODE")) == 0
+        res = export_perfect(speaker_name) if perfect else export_split(speaker_name)
     except Exception as e:
         import traceback
         traceback.print_exc()
         yield say(f"✗ Export fehlgeschlagen: {e}")
         yield _oneclick_tail("\n".join(log), load_manifest())
         return
-    yield say("7/7 Export:\n" + _export_split_text(res))
+    yield say("7/7 Export" + (" (perfekter Datensatz):\n" + _export_perfect_text(res) if perfect
+                              else " (alle Daten, zwei Ordner):\n" + _export_split_text(res)))
     progress(1.0, desc="fertig")
     yield _oneclick_tail("\n".join(log) + "\n\n✅ Fertig. Die Clips liegen jetzt auch in Tab 4 zur Nachkontrolle; "
-                         "nach Korrekturen dort in Tab 5 „Export in zwei Ordner“ erneut ausführen.", load_manifest())
+                         "nach Korrekturen dort in Tab 5 den Export erneut ausführen.", load_manifest())
 
 
 def _export_split_text(res) -> str:
@@ -1103,6 +1106,41 @@ def _export_split_text(res) -> str:
         lines.append(f"✗ {len(res['errors'])} Fehler:")
         lines.extend(f"   - {e}" for e in res["errors"][:10])
     return "\n".join(lines)
+
+
+def _export_perfect_text(res) -> str:
+    """Meldung zum perfekten Datensatz (auch im One-Click-Log): nennt die Mengenbegrenzung."""
+    if res["folder"] is None:
+        if res.get("available", 0) == 0 and res.get("review", 0):
+            return (f"⚠ Nichts exportiert — von {res['review']} Clips ist keiner „hochwertig“ "
+                    "(Schwelle ONECLICK_GOOD_MIN_SCORE senken oder in Tab 4 prüfen).")
+        return "⚠ Nichts exportiert — keine Clips vorhanden."
+
+    def lim(m, got_s, avail_s):
+        if m <= 0:
+            return "unbegrenzt"
+        if got_s >= avail_s - 0.01:
+            return f"Grenze {m:g} min nicht erreicht, alles übernommen"
+        return f"auf {m:g} min begrenzt"
+    lines = [f"✓ Ordner: {res['folder']}",
+             f"✓ Verfügbar „hochwertig“: {res['available']} Clips ({res['available_s'] / 60:.1f} min); "
+             f"nicht hochwertig, nicht exportiert: {res['review']}",
+             f"✓ XTTS/: {res['xtts']} Clips ({res['xtts_s'] / 60:.1f} min) — {lim(res['xtts_limit_min'], res['xtts_s'], res['available_s'])} "
+             f"(Einstellung PERFECT_XTTS_MIN)",
+             f"✓ RVC/: {res['rvc']} Clips ({res['rvc_s'] / 60:.1f} min) — {lim(res['rvc_limit_min'], res['rvc_s'], res['xtts_s'])} "
+             f"(Einstellung PERFECT_RVC_MIN)"]
+    if res["errors"]:
+        lines.append(f"✗ {len(res['errors'])} Fehler:")
+        lines.extend(f"   - {e}" for e in res["errors"][:10])
+    return "\n".join(lines)
+
+
+def handle_export_perfect(speaker_name=""):
+    """Tab 5: perfekter Datensatz (nur beste Clips, begrenzte Menge)."""
+    from export.export_package import export_perfect
+    text = _export_perfect_text(export_perfect(speaker_name))
+    print(f"[export] Perfekter Datensatz:\n{text}", flush=True)
+    return text
 
 
 def handle_export_split(speaker_name=""):
@@ -1189,6 +1227,21 @@ def handle_snapshot_delete(name):
 
 # Nach einem Reset wird die Seite neu geladen: das leert ALLE Eingabefelder und
 # Anzeigen (auch Player, Tab-4-Auswahl, Sprechername) und springt zu Tab 1.
+_QUIT = {"force_delete": False}   # 0.34.0: vom Beenden-Knopf gesetzt (Löschen nach ausdrücklicher Bestätigung)
+
+
+def _schedule_quit(force_delete: bool):
+    """Beendet den Server kurz nach der Antwort an den Browser (läuft über den normalen SIGINT-Pfad → Aufräumen → exit)."""
+    import os, signal, threading
+    _QUIT["force_delete"] = bool(force_delete)
+
+    def _go():
+        import time
+        time.sleep(1.5)
+        os.kill(os.getpid(), signal.SIGINT)
+    threading.Thread(target=_go, daemon=True).start()
+
+
 _RELOAD_JS = "() => { setTimeout(() => { window.location.reload(); }, 400); }"
 _RELOAD_IF_JS = "(confirmed) => { if (confirmed) { setTimeout(() => { window.location.reload(); }, 400); } }"
 
@@ -1580,12 +1633,17 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                 outputs=[dataset_summary_md, dataset_summary_chart],
             )
 
-            export_btn = gr.Button(t(DEFAULT_LANG, "export_btn"), variant="primary")
+            export_perfect_btn = gr.Button(t(DEFAULT_LANG, "export_perfect_btn"), variant="primary")
+            reg(export_perfect_btn, "value", "export_perfect_btn")
+            export_btn = gr.Button(t(DEFAULT_LANG, "export_btn"))
             reg(export_btn, "value", "export_btn")
             export_split_btn = gr.Button(t(DEFAULT_LANG, "export_split_btn"))
             reg(export_split_btn, "value", "export_split_btn")
             export_log = gr.Textbox(label=t(DEFAULT_LANG, "log_label"), lines=8, interactive=False)
             reg(export_log, "label", "log_label")
+            export_perfect_btn.click(
+                fn=handle_export_perfect, inputs=[speaker_name_input], outputs=[export_log],
+            )
             export_btn.click(
                 fn=handle_export_run, inputs=[speaker_name_input], outputs=[export_log],
             )
@@ -1637,6 +1695,51 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
             big_reset_no_btn.click(
                 fn=lambda: _big_reset_run(False, ""), inputs=[], outputs=[big_reset_box, big_reset_status],
             ).then(fn=None, inputs=None, outputs=None, js=_RELOAD_JS)
+
+            # ---- Beenden (0.34.0) ----
+            gr.Markdown("---")
+            exit_desc_md = gr.Markdown(t(DEFAULT_LANG, "exit_desc"))
+            reg(exit_desc_md, "value", "exit_desc")
+            exit_btn = gr.Button(t(DEFAULT_LANG, "exit_btn"), variant="secondary", size="lg")
+            reg(exit_btn, "value", "exit_btn")
+            with gr.Group(visible=False) as exit_box:
+                exit_ask_md = gr.Markdown(t(DEFAULT_LANG, "exit_ask"))
+                reg(exit_ask_md, "value", "exit_ask")
+                exit_label = gr.Textbox(
+                    label=t(DEFAULT_LANG, "snapshot_label_label"),
+                    placeholder=t(DEFAULT_LANG, "snapshot_label_placeholder"),
+                )
+                reg(exit_label, "label", "snapshot_label_label"); reg(exit_label, "placeholder", "snapshot_label_placeholder")
+                with gr.Row():
+                    exit_yes_btn = gr.Button(t(DEFAULT_LANG, "exit_yes_btn"), variant="primary")
+                    reg(exit_yes_btn, "value", "exit_yes_btn")
+                    exit_no_btn = gr.Button(t(DEFAULT_LANG, "exit_no_btn"), variant="stop")
+                    reg(exit_no_btn, "value", "exit_no_btn")
+                    exit_cancel_btn = gr.Button(t(DEFAULT_LANG, "exit_cancel_btn"))
+                    reg(exit_cancel_btn, "value", "exit_cancel_btn")
+            exit_status = gr.Markdown("")
+
+            def _exit_click():
+                """Ungesicherter Stand (und Löschen aktiv) -> Nachfrage; sonst direkt beenden."""
+                ask = exit_cleanup.state() == "unsaved" and int(settings.get("CLEAN_ON_EXIT")) != 0
+                if ask:
+                    return gr.update(visible=True), ""
+                return gr.update(visible=False), _exit_go(False)
+
+            def _exit_go(force_delete):
+                _schedule_quit(force_delete)
+                keep = (int(settings.get("CLEAN_ON_EXIT")) == 0 and not force_delete) or \
+                       (int(settings.get("CLEAN_ON_EXIT")) == 2 and exit_cleanup.state() == "unsaved" and not force_delete)
+                return t(DEFAULT_LANG, "exit_bye_keep" if keep else "exit_bye_delete")
+
+            def _exit_snapshot_go(label):
+                snap = create_snapshot(label or "")
+                return gr.update(visible=False), f"Snapshot: {snap}  \n" + _exit_go(False)
+
+            exit_btn.click(fn=_exit_click, inputs=[], outputs=[exit_box, exit_status])
+            exit_cancel_btn.click(fn=_big_reset_hide, inputs=[], outputs=[exit_box])
+            exit_yes_btn.click(fn=_exit_snapshot_go, inputs=[exit_label], outputs=[exit_box, exit_status])
+            exit_no_btn.click(fn=lambda: (gr.update(visible=False), _exit_go(True)), inputs=[], outputs=[exit_box, exit_status])
 
             _nav_row("tab4", None)
 
@@ -1894,21 +1997,13 @@ if __name__ == "__main__":
     def _reset_on_exit():
         # Läuft potenziell über mehrere Wege (atexit UND Signal-Handler) —
         # Flag verhindert doppeltes Ausführen/doppelte Log-Ausgabe.
-        # Seit 0.26.2 wird beim Beenden NICHTS mehr gelöscht: der aktive Lauf
-        # (data/runs/<Datum_Zeit>) bleibt erhalten und ist beim nächsten Start
-        # wieder da. Nur ein komplett leerer Lauf wird aufgeräumt.
+        # Seit 0.34.0 entscheidet die Einstellung CLEAN_ON_EXIT (modules/exit_cleanup.py),
+        # ob der aktive Lauf beim Beenden gelöscht wird (Standard: ja).
         if _cleanup_done["done"]:
             return
         _cleanup_done["done"] = True
         try:
-            cur = runs_mod.runs_dir(DATA_DIR) / runs_mod.current_name(DATA_DIR)
-            if cur.exists() and not runs_mod.run_has_content(cur):
-                print("\nGUI wird beendet — aktiver Lauf ist leer, wird entfernt.")
-                runs_mod.current_link(DATA_DIR).unlink(missing_ok=True)
-                import shutil as _sh
-                _sh.rmtree(cur, ignore_errors=True)
-            else:
-                print(f"\nGUI wird beendet — Lauf {runs_mod.current_name(DATA_DIR)} bleibt erhalten.")
+            print("\n" + exit_cleanup.on_exit(force_delete=_QUIT["force_delete"]), flush=True)
         except Exception as e:
             print(f"[runs] Aufräumen beim Beenden übersprungen ({e})")
 

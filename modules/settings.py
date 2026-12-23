@@ -99,10 +99,14 @@ SETTINGS_SPEC = {
     "ASR_CONFIDENCE_RED_THRESHOLD": (config.ASR_CONFIDENCE_RED_THRESHOLD, 0.0, 1.0, 0.05, "quality", 2),
     # --- Läufe (data/runs) ---
     "RUNS_KEEP": (config.RUNS_KEEP, 0, 20, 1, "runs", 0),
+    "CLEAN_ON_EXIT": (config.CLEAN_ON_EXIT, 0, 2, 1, "runs", 0),
     # --- Export (Tab 5) ---
     "ONECLICK_GOOD_MIN_SCORE": (config.ONECLICK_GOOD_MIN_SCORE, 0.3, 1.0, 0.05, "export", 2),
     "ONECLICK_MUSIC_TO_REVIEW": (config.ONECLICK_MUSIC_TO_REVIEW, 0, 1, 1, "export", 0),
     "ONECLICK_RECLIP": (config.ONECLICK_RECLIP, 0, 1, 1, "export", 0),
+    "PERFECT_XTTS_MIN": (config.PERFECT_XTTS_MIN, 0, 1000, 5, "export", 0),
+    "PERFECT_RVC_MIN": (config.PERFECT_RVC_MIN, 0, 1000, 5, "export", 0),
+    "ONECLICK_EXPORT_MODE": (config.ONECLICK_EXPORT_MODE, 0, 1, 1, "export", 0),
     "TARGET_LUFS": (config.TARGET_LUFS, -36.0, -10.0, 0.5, "export", 1),
 }
 

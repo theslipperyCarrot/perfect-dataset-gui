@@ -87,13 +87,21 @@ STRINGS = {
             "und lade einen **kurzen Clip nur mit der Zielstimme** (10–60 s, keine Musik, keine zweite Stimme) als Referenz hoch. "
             "Dann läuft alles automatisch mit den Standard-Einstellungen: Audio bereinigen (UVR, Denoise, Pausen säubern, Atem) → "
             "nur die Referenz-Stimme behalten (Tab 2b wird übersprungen) → Segmentieren + Transkribieren → Round-Trip → "
-            "automatisch neu schneiden → Export in **zwei Ordner**: `hochwertig/` und `zu_pruefen/` (mit `pruefliste.csv`). "
+            "automatisch neu schneiden → Export des **perfekten Datensatzes** (nur die besten „hochwertig“-Clips, begrenzt auf eine sinnvolle Menge für XTTS und RVC; "
+            "Einstellung `ONECLICK_EXPORT_MODE` = 1 stattdessen: alle Daten in **zwei Ordnern** `hochwertig/` und `zu_pruefen/`). "
             "Die Schwellen stehen im Tab Einstellungen (Gruppe Export). Ohne Referenz-Clip bleiben alle Stimmen erhalten."
         ),
         "reference_input_label": "Referenz-Stimme (ein oder mehrere Clips nur mit der Zielstimme, zusammen am besten 15–60 s)",
         "oneclick_btn": "⚡ One-Click-Dataset erzeugen",
         "oneclick_log_label": "One-Click-Protokoll",
-        "export_split_btn": "Export in zwei Ordner (hochwertig / zu prüfen)",
+        "export_split_btn": "Export aller Daten in zwei Ordner (hochwertig / zu prüfen)",
+        "export_perfect_btn": "⭐ Perfekten Datensatz exportieren (nur beste Clips, begrenzte Menge)",
+        "setting_PERFECT_XTTS_MIN_label": "Perfekter Datensatz: XTTS-Menge (Minuten, 0 = unbegrenzt)",
+        "setting_PERFECT_XTTS_MIN_info": "Nur Clips der Klasse „hochwertig“, die besten bis zu dieser Gesamtlänge (Rangwert aus Round-Trip und NISQA, gleichmäßig über die Quelldateien verteilt). Für XTTS-Feintraining sind 1–3 h gut.",
+        "setting_PERFECT_RVC_MIN_label": "Perfekter Datensatz: RVC-Menge (Minuten, 0 = unbegrenzt)",
+        "setting_PERFECT_RVC_MIN_info": "Wie XTTS, aber kleiner; die RVC-Auswahl ist eine Teilmenge (die besten) der XTTS-Auswahl. 30–60 min reichen meist.",
+        "setting_ONECLICK_EXPORT_MODE_label": "One-Click-Export (0 = perfekter Datensatz, 1 = alle Daten in zwei Ordnern)",
+        "setting_ONECLICK_EXPORT_MODE_info": "0: One-Click exportiert nur die besten Clips in begrenzter Menge (XTTS/RVC). 1: wie bisher alle Clips, aufgeteilt in hochwertig/ und zu_pruefen/.",
         "setting_ONECLICK_GOOD_MIN_SCORE_label": "One-Click: Round-Trip-Score für „hochwertig“",
         "setting_ONECLICK_GOOD_MIN_SCORE_info": "Clips mit mindestens diesem Round-Trip-Score kommen in den Ordner „hochwertig“, alle anderen nach „zu_pruefen“.",
         "setting_ONECLICK_MUSIC_TO_REVIEW_label": "One-Click: Clips mit ♪ immer prüfen (1 = ja)",
@@ -221,7 +229,7 @@ STRINGS = {
             "**Export in zwei Ordner** teilt die Clips in `hochwertig/` und `zu_pruefen/` "
             "(Schwellen in den Einstellungen, Gruppe Export) — das ist der Export des One-Click-Ablaufs aus Tab 1."
         ),
-        "export_btn": "Export erstellen",
+        "export_btn": "Export aller Daten",
 
         "dataset_summary_title": "📊 Dataset-Überblick",
         "dataset_summary_refresh_btn": "🔄 Überblick aktualisieren",
@@ -253,6 +261,16 @@ STRINGS = {
         "big_reset_yes_btn": "📸 Snapshot erstellen, dann zurücksetzen",
         "big_reset_no_btn": "Ohne Snapshot zurücksetzen",
         "big_reset_cancel_btn": "Abbrechen",
+        "setting_CLEAN_ON_EXIT_label": "Beim Beenden den aktiven Lauf löschen (0/1/2)",
+        "setting_CLEAN_ON_EXIT_info": "0 = Lauf bleibt erhalten und ist beim nächsten Start wieder da. 1 = Lauf wird beim Beenden (Strg+C, Terminal schließen, Knopf „Beenden“) gelöscht, die GUI ist beim nächsten Start sauber. 2 = nur löschen, wenn er gesichert ist (Snapshot oder Export nach der letzten Änderung) oder leer — sonst bleibt er erhalten (sicher gegen versehentliches Strg+C). Ältere Läufe, Snapshots, output/ und Einstellungen werden nie gelöscht.",
+        "exit_desc": "**Beenden**: schließt die GUI und alle Hilfs-Server. Je nach Einstellung „Beim Beenden den aktiven Lauf löschen“ wird der aktive Lauf dabei gelöscht, sodass die GUI beim nächsten Start sauber ist. Ist der Stand noch nicht gesichert (Snapshot oder Export), wird vorher nachgefragt.",
+        "exit_btn": "⏻ Beenden",
+        "exit_ask": "**Der aktuelle Stand ist noch nicht gesichert** (weder Snapshot noch Export nach der letzten Änderung). Vor dem Beenden einen Snapshot erstellen? Ohne Snapshot wird der aktive Lauf endgültig gelöscht.",
+        "exit_yes_btn": "📸 Snapshot erstellen, dann beenden",
+        "exit_no_btn": "Ohne Snapshot beenden (Lauf löschen)",
+        "exit_cancel_btn": "Abbrechen",
+        "exit_bye_delete": "**Wird beendet … der aktive Lauf wird gelöscht.** Dieses Browser-Fenster kann geschlossen werden.",
+        "exit_bye_keep": "**Wird beendet … der aktive Lauf bleibt erhalten.** Dieses Browser-Fenster kann geschlossen werden.",
         "settings_group_runs": "Läufe (data/runs)",
         "runs_desc": "Jeder Durchgang liegt in einem eigenen Ordner `data/runs/<Datum_Zeit>/`. **Reset** legt einen neuen, leeren Lauf an; der bisherige bleibt als automatischer Snapshot erhalten (Anzahl: Einstellung „Behaltene ältere Läufe“). Hier kannst du einen älteren Lauf wieder aktivieren oder löschen. Beim Beenden der GUI wird nichts mehr gelöscht — der Lauf ist beim nächsten Start wieder da.",
         "runs_dropdown_label": "Läufe",
@@ -473,13 +491,21 @@ STRINGS = {
             "and upload a **short clip containing only the target voice** (10–60 s, no music, no second voice) as reference. "
             "Everything then runs automatically with the default settings: clean audio (UVR, denoise, clean pauses, breaths) → "
             "keep only the reference voice (Tab 2b is skipped) → segment + transcribe → round-trip → "
-            "automatic re-cut → export into **two folders**: `hochwertig/` (high quality) and `zu_pruefen/` (to review, with `pruefliste.csv`). "
+            "automatic re-cut → export of the **perfect dataset** (only the best “hochwertig” clips, limited to a sensible amount for XTTS and RVC; "
+            "setting `ONECLICK_EXPORT_MODE` = 1 instead: all data into **two folders** `hochwertig/` and `zu_pruefen/`). "
             "Thresholds are in the Settings tab (group Export). Without a reference clip all voices are kept."
         ),
         "reference_input_label": "Reference voice (one or more clips with only the target voice, ideally 15–60 s in total)",
         "oneclick_btn": "⚡ Create one-click dataset",
         "oneclick_log_label": "One-click log",
-        "export_split_btn": "Export into two folders (high quality / to review)",
+        "export_split_btn": "Export all data into two folders (high quality / to review)",
+        "export_perfect_btn": "⭐ Export perfect dataset (best clips only, limited amount)",
+        "setting_PERFECT_XTTS_MIN_label": "Perfect dataset: XTTS amount (minutes, 0 = unlimited)",
+        "setting_PERFECT_XTTS_MIN_info": "Only clips of class “hochwertig”, the best ones up to this total length (rank from round-trip and NISQA, spread evenly over the source files). 1–3 h is good for XTTS fine-tuning.",
+        "setting_PERFECT_RVC_MIN_label": "Perfect dataset: RVC amount (minutes, 0 = unlimited)",
+        "setting_PERFECT_RVC_MIN_info": "Like XTTS but smaller; the RVC selection is a subset (the best) of the XTTS selection. 30–60 min is usually enough.",
+        "setting_ONECLICK_EXPORT_MODE_label": "One-Click export (0 = perfect dataset, 1 = all data in two folders)",
+        "setting_ONECLICK_EXPORT_MODE_info": "0: One-Click exports only the best clips in a limited amount (XTTS/RVC). 1: as before, all clips split into hochwertig/ and zu_pruefen/.",
         "setting_ONECLICK_GOOD_MIN_SCORE_label": "One-click: round-trip score for \"high quality\"",
         "setting_ONECLICK_GOOD_MIN_SCORE_info": "Clips with at least this round-trip score go into the \"hochwertig\" folder, all others into \"zu_pruefen\".",
         "setting_ONECLICK_MUSIC_TO_REVIEW_label": "One-click: always review clips with ♪ (1 = yes)",
@@ -604,7 +630,7 @@ STRINGS = {
             "**Export into two folders** splits the clips into `hochwertig/` and `zu_pruefen/` "
             "(thresholds in Settings, group Export) — the same export the one-click run from Tab 1 uses."
         ),
-        "export_btn": "Create export",
+        "export_btn": "Export all data",
 
         "dataset_summary_title": "📊 Dataset overview",
         "dataset_summary_refresh_btn": "🔄 Refresh overview",
@@ -636,6 +662,16 @@ STRINGS = {
         "big_reset_yes_btn": "📸 Create snapshot, then reset",
         "big_reset_no_btn": "Reset without snapshot",
         "big_reset_cancel_btn": "Cancel",
+        "setting_CLEAN_ON_EXIT_label": "Delete the active run on exit (0/1/2)",
+        "setting_CLEAN_ON_EXIT_info": "0 = the run is kept and is back at the next start. 1 = the run is deleted on exit (Ctrl+C, closing the terminal, “Quit” button), the GUI is clean at the next start. 2 = delete only if it is saved (snapshot or export after the last change) or empty — otherwise it is kept (safe against accidental Ctrl+C). Older runs, snapshots, output/ and settings are never deleted.",
+        "exit_desc": "**Quit**: closes the GUI and all helper servers. Depending on the setting “Delete the active run on exit” the active run is deleted, so the GUI is clean at the next start. If the state is not saved yet (snapshot or export) you are asked first.",
+        "exit_btn": "⏻ Quit",
+        "exit_ask": "**The current state is not saved yet** (neither a snapshot nor an export after the last change). Create a snapshot before quitting? Without a snapshot the active run is deleted for good.",
+        "exit_yes_btn": "📸 Create snapshot, then quit",
+        "exit_no_btn": "Quit without snapshot (delete run)",
+        "exit_cancel_btn": "Cancel",
+        "exit_bye_delete": "**Quitting … the active run is deleted.** You can close this browser window.",
+        "exit_bye_keep": "**Quitting … the active run is kept.** You can close this browser window.",
         "settings_group_runs": "Runs (data/runs)",
         "runs_desc": "Every pass lives in its own folder `data/runs/<date_time>/`. **Reset** starts a new, empty run; the previous one is kept as an automatic snapshot (how many: setting “Older runs to keep”). Here you can re-activate or delete an older run. Closing the GUI no longer deletes anything — the run is still there at the next start.",
         "runs_dropdown_label": "Runs",

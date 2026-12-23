@@ -20,7 +20,7 @@ from pathlib import Path
 # Semantisch: <1.0.0 solange kein vollständiger Echtdurchlauf (alle 5 Tabs,
 # echtes Audio) bestätigt wurde. Wird in Snapshot-Namen mit eingebettet,
 # siehe modules/snapshot.py, und im GUI-Header angezeigt.
-PROJECT_VERSION = "0.33.4"
+PROJECT_VERSION = "0.35.0"
 
 # --- Verzeichnisstruktur ---
 BASE_DIR = Path(__file__).resolve().parent
@@ -258,6 +258,11 @@ LJSPEECH_METADATA_FILENAME = "metadata.csv"  # Format: wav_filename|transcriptio
 # Wie viele ÄLTERE Läufe (data/runs/...) nach einem Reset/Neustart behalten werden;
 # 0 = alte Läufe werden sofort gelöscht (entspricht dem früheren Reset).
 RUNS_KEEP = 2
+# CLEAN_ON_EXIT (0.34.0): was beim Beenden (Strg+C, Terminal schließen, Knopf "Beenden" in Tab 5) mit dem AKTIVEN Lauf
+# passiert. 0 = er bleibt erhalten (Verhalten 0.26.2–0.33.4), 1 = er wird gelöscht (GUI beim nächsten Start sauber),
+# 2 = nur gelöscht, wenn er gesichert ist (Snapshot oder Export nach der letzten Änderung) oder leer, sonst
+# erhalten (sicherer Modus gegen versehentliches Strg+C). Der Knopf "Beenden" fragt bei ungesichertem Stand nach.
+CLEAN_ON_EXIT = 1
 
 # --- Atem (seit 0.26.0, Erkennung mit Respiro-en, siehe modules/breath_detect.py) ---
 # BREATH_REDUCE_DB: Atemzüge um so viele dB absenken (0 = aus). Wirkt in Tab 2
@@ -334,6 +339,13 @@ CLIPCHECK_MIN_KEEP_S = 2.0   # = MIN_CLIP_DURATION_S: kürzere Clips entstehen d
 ONECLICK_GOOD_MIN_SCORE = 0.80
 ONECLICK_MUSIC_TO_REVIEW = 1
 ONECLICK_RECLIP = 1
+# Perfekter Datensatz (0.35.0): Begrenzung auf die besten Clips der Klasse "hochwertig" bis zu dieser Gesamtlänge
+# in Minuten (XTTS braucht mehr Material, RVC reicht weniger; RVC ist eine Teilmenge der XTTS-Auswahl).
+# 0 = keine Begrenzung. ONECLICK_EXPORT_MODE: 0 = One-Click exportiert den perfekten Datensatz,
+# 1 = One-Click exportiert alle Daten in zwei Ordnern (hochwertig / zu_pruefen, Verhalten bis 0.34.x).
+PERFECT_XTTS_MIN = 120
+PERFECT_RVC_MIN = 60
+ONECLICK_EXPORT_MODE = 0
 
 # --- CTC-Check (seit 0.28.0, läuft im Round-Trip-Knopf mit) ---
 # Erzwungene Ausrichtung des Transkripts (wav2vec2-CTC, dasselbe Modell wie
