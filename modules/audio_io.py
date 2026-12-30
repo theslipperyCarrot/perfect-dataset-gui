@@ -131,11 +131,6 @@ def _load_audio_any(source: Path):
         ("FFmpeg (pydub)", lambda: _load_with_pydub(source)),
         ("manuelles Header-Parsing", lambda: _load_raw_pcm_fallback(source)),
     ]
-    # 0.35.1: Komprimierte Formate (MP3, M4A/M4B, AAC, WMA ...) laufen zuerst über FFmpeg — der soundfile/librosa-Versuch
-    # scheiterte dort jedes Mal und erzeugte nur die Meldung "fehlgeschlagen/unplausibel ... versuche nächste Stufe".
-    compressed = source.suffix.lower() in {".mp3", ".m4a", ".m4b", ".aac", ".wma", ".mp4", ".opus"}
-    if compressed:
-        stages = [stages[1], stages[0], stages[2]]
     for name, loader in stages:
         try:
             audio_mono, sr = loader()
@@ -152,7 +147,10 @@ def _load_audio_any(source: Path):
 
 
 def _to_mono_pair(audio, sr):
-    return (_to_mono(audio) if audio.ndim > 1 else audio), sr
+    # librosa.load(mono=False) liefert (Kanäle, Samples) — der Mittelwert muss über Achse 0 gehen. Bis 0.35.1 wurde über
+    # Achse 1 (die Samples) gemittelt: Stereo-Dateien ergaben 2 Werte, galten als "unplausibel" und liefen jedes Mal
+    # über den FFmpeg-Umweg (Meldung "fehlgeschlagen/unplausibel ... versuche nächste Stufe").
+    return (np.mean(audio, axis=0) if audio.ndim > 1 else audio), sr
 
 
 def import_audio_file(source_path: str, target_sr: int = WORKING_SAMPLE_RATE) -> ImportResult:
@@ -183,18 +181,51 @@ def import_audio_file(source_path: str, target_sr: int = WORKING_SAMPLE_RATE) ->
     )
 
 
-def import_audio_files(source_paths: list[str], target_sr: int = WORKING_SAMPLE_RATE) -> list[ImportResult]:
-    """Batch-Import für mehrere Dateien (z.B. aus dem Gradio File-Upload)."""
+_AUDIO_EXT = {".wav", ".mp3", ".flac", ".m4a", ".m4b", ".ogg", ".aac", ".wma", ".opus"}
+
+
+def list_audio_in_path(path_text: str) -> list:
+    """0.35.2: Audiodateien eines Ordners (samt Unterordnern, sortiert) oder eine einzelne Datei als Pfad-Liste.
+    Für den Import ohne Browser-Upload."""
+    p = Path(str(path_text or "").strip().strip('"').strip("'")).expanduser()
+    if p.is_file():
+        return [p] if p.suffix.lower() in _AUDIO_EXT else []
+    if p.is_dir():
+        return sorted((f for f in p.rglob("*") if f.is_file() and f.suffix.lower() in _AUDIO_EXT), key=lambda f: str(f).lower())
+    return []
+
+
+def import_audio_files(source_paths: list[str], target_sr: int = WORKING_SAMPLE_RATE, progress_cb=None,
+                       skip_existing: bool = False) -> list[ImportResult]:
+    """Batch-Import für mehrere Dateien. 0.35.2: Ausgabe je Datei im Terminal, progress_cb(i, n, name) nach jeder
+    Datei; skip_existing=True überspringt Dateien, deren Roh-WAV (gleicher Name) schon im Lauf liegt
+    (so lässt sich ein abgebrochener Import fortsetzen)."""
     results = []
-    for p in source_paths:
+    n = len(source_paths)
+    for i, p in enumerate(source_paths, start=1):
+        name = Path(p).name
         try:
-            results.append(import_audio_file(p, target_sr=target_sr))
+            target = RAW_DIR / f"{Path(p).stem}.wav"
+            if skip_existing and target.exists():
+                info = sf.info(str(target))
+                results.append(ImportResult(source_path=str(p), target_path=str(target), duration_s=info.duration,
+                                            original_sr=info.samplerate, target_sr=info.samplerate,
+                                            message="schon vorhanden — übersprungen"))
+                print(f"[import] ({i}/{n}) {name}: schon vorhanden — übersprungen", flush=True)
+            else:
+                if progress_cb:
+                    progress_cb(i - 1, n, name)
+                r = import_audio_file(p, target_sr=target_sr)
+                results.append(r)
+                print(f"[import] ({i}/{n}) {name}: {r.duration_s / 60:.1f} min ({r.original_sr} Hz → {r.target_sr} Hz)", flush=True)
         except Exception as e:
             results.append(ImportResult(
-                source_path=p, target_path="", duration_s=0.0,
+                source_path=str(p), target_path="", duration_s=0.0,
                 original_sr=0, target_sr=target_sr, message=str(e),
             ))
-            print(f"[audio_io] Fehler beim Import von {p}: {e}")
+            print(f"[audio_io] Fehler beim Import von {p}: {e}", flush=True)
+        if progress_cb:
+            progress_cb(i, n, name)
     return results
 
 

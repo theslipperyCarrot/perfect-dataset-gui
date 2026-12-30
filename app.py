@@ -80,22 +80,47 @@ def handle_raw_save(table_data):
     return msg, _raw_file_table()
 
 
-def handle_import(files, folder_files):
+def _import_lines(results) -> str:
+    lines = []
+    for r in results:
+        if r.target_path:
+            extra = f" — {r.message}" if r.message else ""
+            lines.append(
+                f"✓ {Path_basename(r.source_path)} → {Path_basename(r.target_path)} "
+                f"({r.original_sr} Hz → {r.target_sr} Hz, {r.duration_s:.1f}s){extra}"
+            )
+        else:
+            lines.append(f"✗ {Path_basename(r.source_path)}: {r.message}")
+    return "\n".join(lines)
+
+
+def handle_import(files, folder_files, progress=gr.Progress()):
     combined = list(files or []) + list(folder_files or [])
     paths = [f.name for f in combined if Path(f.name).suffix.lower() in AUDIO_EXTENSIONS]
     if not paths:
         return "-", _raw_file_table()
-    results = import_audio_files(paths)
-    lines = []
-    for r in results:
-        if r.target_path:
-            lines.append(
-                f"✓ {Path_basename(r.source_path)} → {Path_basename(r.target_path)} "
-                f"({r.original_sr} Hz → {r.target_sr} Hz, {r.duration_s:.1f}s)"
-            )
-        else:
-            lines.append(f"✗ {Path_basename(r.source_path)}: {r.message}")
-    return "\n".join(lines), _raw_file_table()
+
+    def _cb(i, n, name):
+        progress(i / max(1, n), desc=f"Import ({min(i + 1, n)}/{n}) {name}")
+    results = import_audio_files(paths, progress_cb=_cb)
+    return _import_lines(results), _raw_file_table()
+
+
+def handle_import_path(path_text, progress=gr.Progress()):
+    """0.35.2: Import per Ordnerpfad — ohne Browser-Upload (keine Kopie nach /tmp/gradio), mit Fortschritt je Datei.
+    Bereits importierte Dateien (gleicher Name) werden übersprungen, ein abgebrochener Import lässt sich so fortsetzen."""
+    from modules.audio_io import list_audio_in_path
+    files = list_audio_in_path(path_text)
+    if not files:
+        return f"⚠ Keine Audiodateien unter „{(path_text or '').strip()}“ gefunden (Pfad prüfen).", _raw_file_table()
+    stems = [f.stem for f in files]
+    dup = sorted({x for x in stems if stems.count(x) > 1})
+    head = f"{len(files)} Datei(en) gefunden." + (f"\n⚠ Gleiche Dateinamen in Unterordnern (überschreiben sich): {', '.join(dup[:5])}" if dup else "")
+
+    def _cb(i, n, name):
+        progress(i / max(1, n), desc=f"Import ({min(i + 1, n)}/{n}) {name}")
+    results = import_audio_files([str(f) for f in files], progress_cb=_cb, skip_existing=True)
+    return head + "\n" + _import_lines(results), _raw_file_table()
 
 
 def _sanitize_filename_part(s: str) -> str:
@@ -959,7 +984,7 @@ def _oneclick_tail(msg, entries=None):
     return msg, _raw_file_table(), _processed_table_rows(), entries, _review_table_rows(entries)
 
 
-def handle_oneclick(files, folder_files, ref_file, speaker_name, device, input_language, progress=gr.Progress()):
+def handle_oneclick(files, folder_files, ref_file, speaker_name, device, input_language, progress=gr.Progress(), folder_path=""):
     """Alles in einem Rutsch: Import -> Referenz-Stimme -> Tab 2 (Standard) -> Sprecher-Auswahl nach
     Referenz -> Tab 3 -> Round-Trip -> automatischer Neu-Zuschnitt -> Export in zwei Ordner
     (hochwertig / zu_pruefen). Generator: das Log füllt sich Schritt für Schritt."""
@@ -973,6 +998,9 @@ def handle_oneclick(files, folder_files, ref_file, speaker_name, device, input_l
 
     new_paths = [f.name for f in (list(files or []) + list(folder_files or []))
                  if Path(f.name).suffix.lower() in AUDIO_EXTENSIONS]
+    if (folder_path or "").strip():   # 0.35.2: Ordnerpfad statt Browser-Upload
+        from modules.audio_io import list_audio_in_path
+        new_paths += [str(f) for f in list_audio_in_path(folder_path)]
     ref_path = _ref_paths(ref_file)
     _chg = settings.changed()
     yield say("Eigene Einstellungen (settings.json): " +
@@ -1156,6 +1184,37 @@ def handle_export_perfect(speaker_name=""):
     return text
 
 
+def _merge_choices():
+    from export.merge_exports import list_exports
+    return list_exports()
+
+
+def handle_merge_refresh():
+    return gr.update(choices=_merge_choices())
+
+
+def handle_merge(selected, merged_name):
+    """Tab 5 (0.35.2): gewählte Export-Ordner zu einem Datensatz zusammenführen."""
+    from export.merge_exports import merge
+    if not selected:
+        return "⚠ Bitte mindestens einen Export-Ordner wählen."
+    r = merge(list(selected), merged_name)
+    if r["folder"] is None:
+        return "⚠ Nichts zusammengeführt.\n" + "\n".join(r["notes"])
+    lines = [f"✓ Ordner: {r['folder']}",
+             f"✓ XTTS/: {r['xtts']} Clips ({r['xtts_s'] / 60:.1f} min) + metadata.csv",
+             f"✓ RVC/: {r['rvc']} Clips ({r['rvc_s'] / 60:.1f} min)"]
+    if r["renamed"]:
+        lines.append(f"ℹ {r['renamed']} Datei(en) wegen gleicher Namen umbenannt (Suffix -2, -3 …)")
+    lines += [f"   · {x}" for x in r["sources"]] + [f"⚠ {n}" for n in r["notes"]]
+    if r["errors"]:
+        lines.append(f"✗ {len(r['errors'])} Fehler:")
+        lines.extend(f"   - {e}" for e in r["errors"][:10])
+    text = "\n".join(lines)
+    print(f"[export] Zusammenführen:\n{text}", flush=True)
+    return text
+
+
 def handle_export_split(speaker_name=""):
     """Tab 5: Export in zwei Ordner (hochwertig / zu_pruefen) aus dem aktuellen Stand."""
     from export.export_package import export_split
@@ -1322,6 +1381,12 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
                     label=t(DEFAULT_LANG, "reference_input_label"), file_count="multiple", file_types=["audio"],
                 )
                 reg(reference_input, "label", "reference_input_label")
+            folder_path_input = gr.Textbox(
+                label=t(DEFAULT_LANG, "folder_path_label"), placeholder=t(DEFAULT_LANG, "folder_path_placeholder"),
+                info=t(DEFAULT_LANG, "folder_path_info"),
+            )
+            reg(folder_path_input, "label", "folder_path_label"); reg(folder_path_input, "placeholder", "folder_path_placeholder")
+            reg(folder_path_input, "info", "folder_path_info")
             speaker_name_input = gr.Textbox(
                 label=t(DEFAULT_LANG, "speaker_name_label"),
                 placeholder=t(DEFAULT_LANG, "speaker_name_placeholder"),
@@ -1333,6 +1398,8 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
             with gr.Row():
                 import_btn = gr.Button(t(DEFAULT_LANG, "import_btn"), variant="primary")
                 reg(import_btn, "value", "import_btn")
+                import_path_btn = gr.Button(t(DEFAULT_LANG, "import_path_btn"))
+                reg(import_path_btn, "value", "import_path_btn")
                 oneclick_btn = gr.Button(t(DEFAULT_LANG, "oneclick_btn"), variant="secondary")
                 reg(oneclick_btn, "value", "oneclick_btn")
             import_log = gr.Textbox(label=t(DEFAULT_LANG, "log_label"), lines=8, interactive=False)
@@ -1356,6 +1423,7 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
             )
             reg(raw_table, "label", "raw_table_label"); reg(raw_table, "headers3", None)
             import_btn.click(fn=handle_import, inputs=[file_input, folder_input], outputs=[import_log, raw_table])
+            import_path_btn.click(fn=handle_import_path, inputs=[folder_path_input], outputs=[import_log, raw_table])
             raw_refresh_btn.click(fn=handle_raw_refresh, inputs=[], outputs=[raw_table])
             raw_save_btn.click(fn=handle_raw_save, inputs=[raw_table], outputs=[import_log, raw_table])
 
@@ -1614,7 +1682,7 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
 
             oneclick_btn.click(
                 fn=handle_oneclick,
-                inputs=[file_input, folder_input, reference_input, speaker_name_input, device_choice, input_language_dropdown],
+                inputs=[file_input, folder_input, reference_input, speaker_name_input, device_choice, input_language_dropdown, folder_path_input],
                 outputs=[oneclick_log, raw_table, processed_table, review_entries, review_table],
             )
 
@@ -1708,6 +1776,24 @@ with gr.Blocks(title="Perfect Dataset GUI") as demo:
             big_reset_no_btn.click(
                 fn=lambda: _big_reset_run(False, ""), inputs=[], outputs=[big_reset_box, big_reset_status],
             ).then(fn=None, inputs=None, outputs=None, js=_RELOAD_JS)
+
+            # ---- Exporte zusammenführen (0.35.2) ----
+            gr.Markdown("---")
+            merge_desc_md = gr.Markdown(t(DEFAULT_LANG, "merge_desc"))
+            reg(merge_desc_md, "value", "merge_desc")
+            merge_sel = gr.CheckboxGroup(choices=_merge_choices(), label=t(DEFAULT_LANG, "merge_sel_label"))
+            reg(merge_sel, "label", "merge_sel_label")
+            merge_name = gr.Textbox(label=t(DEFAULT_LANG, "merge_name_label"), placeholder=t(DEFAULT_LANG, "speaker_name_placeholder"))
+            reg(merge_name, "label", "merge_name_label"); reg(merge_name, "placeholder", "speaker_name_placeholder")
+            with gr.Row():
+                merge_refresh_btn = gr.Button(t(DEFAULT_LANG, "merge_refresh_btn"), size="sm")
+                reg(merge_refresh_btn, "value", "merge_refresh_btn")
+                merge_btn = gr.Button(t(DEFAULT_LANG, "merge_btn"), variant="primary")
+                reg(merge_btn, "value", "merge_btn")
+            merge_log = gr.Textbox(label=t(DEFAULT_LANG, "log_label"), lines=6, interactive=False)
+            reg(merge_log, "label", "log_label")
+            merge_refresh_btn.click(fn=handle_merge_refresh, inputs=[], outputs=[merge_sel])
+            merge_btn.click(fn=handle_merge, inputs=[merge_sel, merge_name], outputs=[merge_log])
 
             # ---- Beenden (0.34.0) ----
             gr.Markdown("---")
