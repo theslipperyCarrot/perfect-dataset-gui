@@ -11,7 +11,10 @@ Export der freigegebenen Clips in beide Zielformate:
 Nur Clips mit approved == True werden exportiert.
 """
 import csv
+import random
+import re
 import sys
+import warnings
 from pathlib import Path
 from dataclasses import dataclass
 
@@ -59,7 +62,10 @@ def _normalize_loudness(audio: np.ndarray, sr: int, target_lufs: float = None) -
     if not np.isfinite(loudness):
         return audio
 
-    normalized = pyln.normalize.loudness(audio, loudness, target_lufs)
+    with warnings.catch_warnings():
+        # pyloudnorm warnt bei Spitzen > 1.0 ("Possible clipped samples in output") — die fangen wir direkt danach selbst ab
+        warnings.simplefilter("ignore")
+        normalized = pyln.normalize.loudness(audio, loudness, target_lufs)
 
     peak = np.max(np.abs(normalized))
     if peak > PEAK_LIMIT:
@@ -99,9 +105,56 @@ def _clear_wavs(directory: Path):
             f.unlink()
 
 
-def export_xtts(entries: list[ClipEntry], xtts_dir: Path = None, names: dict = None) -> tuple[int, int, list[str]]:
+def run_language(default: str = "de") -> str:
+    """Sprache der letzten Transkription (vom Segmentieren in language.txt im Lauf abgelegt), sonst default."""
+    try:
+        from config import CURRENT_RUN_DIR
+        v = (Path(CURRENT_RUN_DIR) / "language.txt").read_text(encoding="utf-8").strip()
+        return v or default
+    except Exception:
+        return default
+
+
+def _clean_text(t: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"\s*\|\s*", ", ", t or "")).strip()
+
+
+def split_train_eval(rows: list, eval_percent: float = None, seed: int = 1234) -> tuple:
+    """Teilt [(name, text), ...] reproduzierbar in (train, eval). Eval = eval_percent % (mindestens 1 Zeile ab 2 Zeilen)."""
+    if eval_percent is None:
+        eval_percent = float(settings.get("XTTS_EVAL_PERCENT"))
+    rows = list(rows)
+    if len(rows) < 2:
+        return rows, list(rows)          # ein einziger Clip: Eval = derselbe (das Training verlangt eine Eval-Liste)
+    idx = list(range(len(rows)))
+    random.Random(seed).shuffle(idx)
+    n_eval = min(len(rows) - 1, max(1, int(len(rows) * eval_percent / 100.0)))
+    ev = set(idx[:n_eval])
+    return [r for i, r in enumerate(rows) if i not in ev], [r for i, r in enumerate(rows) if i in ev]
+
+
+def write_train_eval(xtts_dir: Path, rows: list, speaker_name: str = "", language: str = None, eval_percent: float = None) -> tuple:
+    """Schreibt metadata_train.csv, metadata_eval.csv und lang.txt im Format der xtts-finetune-webui / Coqui-Formatter "coqui":
+    Kopfzeile "audio_file|text|speaker_name", Trenner "|", audio_file relativ zum Ordner ("wavs/<name>.wav"), Feldinhalte nach
+    CSV-Regeln (Anführungszeichen im Text werden wie bei pandas.to_csv verdoppelt/umschlossen). rows: [(name, text), ...]."""
+    xtts_dir = Path(xtts_dir)
+    spk = re.sub(r"[^\w\-]+", "_", (speaker_name or "").strip(), flags=re.UNICODE).strip("_") or "speaker"
+    clean = [(n, _clean_text(t)) for n, t in rows if _clean_text(t)]
+    train, ev = split_train_eval(clean, eval_percent)
+    for fname, part in (("metadata_train.csv", train), ("metadata_eval.csv", ev)):
+        with open(xtts_dir / fname, "w", encoding="utf-8", newline="") as fh:
+            w = csv.writer(fh, delimiter="|", lineterminator="\n")
+            w.writerow(["audio_file", "text", "speaker_name"])
+            w.writerows([[f"wavs/{n}.wav", t, spk] for n, t in part])
+    (xtts_dir / "lang.txt").write_text((language or run_language()) + "\n", encoding="utf-8")
+    return len(train), len(ev)
+
+
+def export_xtts(entries: list[ClipEntry], xtts_dir: Path = None, names: dict = None,
+                speaker_name: str = "", language: str = None) -> tuple[int, int, list[str]]:
     """Gibt (exportiert, ohne_text_übersprungen, fehler) zurück. xtts_dir (seit
-    0.29.0): Zielordner; Standard = data/current/export/xtts."""
+    0.29.0): Zielordner; Standard = data/current/export/xtts. Seit 0.35.3 zusätzlich metadata_train.csv,
+    metadata_eval.csv und lang.txt (Format der xtts-finetune-webui); metadata.csv (LJSpeech) bleibt."""
     xtts_dir = Path(xtts_dir) if xtts_dir else XTTS_DIR
     XTTS_WAVS_DIR = xtts_dir / "wavs"
     XTTS_WAVS_DIR.mkdir(parents=True, exist_ok=True)
@@ -128,6 +181,7 @@ def export_xtts(entries: list[ClipEntry], xtts_dir: Path = None, names: dict = N
     with open(metadata_path, "w", encoding="utf-8", newline="") as fh:
         writer = csv.writer(fh, delimiter="|", lineterminator="\n")
         writer.writerows(rows)
+    write_train_eval(xtts_dir, [(r[0], r[1]) for r in rows], speaker_name, language)
 
     return len(rows), skipped, errors
 

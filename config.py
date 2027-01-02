@@ -20,7 +20,7 @@ from pathlib import Path
 # Semantisch: <1.0.0 solange kein vollständiger Echtdurchlauf (alle 5 Tabs,
 # echtes Audio) bestätigt wurde. Wird in Snapshot-Namen mit eingebettet,
 # siehe modules/snapshot.py, und im GUI-Header angezeigt.
-PROJECT_VERSION = "0.35.2"
+PROJECT_VERSION = "0.35.3"
 
 # --- Verzeichnisstruktur ---
 BASE_DIR = Path(__file__).resolve().parent
@@ -343,6 +343,8 @@ ONECLICK_RECLIP = 1
 # in Minuten (XTTS braucht mehr Material, RVC reicht weniger; RVC ist eine Teilmenge der XTTS-Auswahl).
 # 0 = keine Begrenzung. ONECLICK_EXPORT_MODE: 0 = One-Click exportiert den perfekten Datensatz,
 # 1 = One-Click exportiert alle Daten in zwei Ordnern (hochwertig / zu_pruefen, Verhalten bis 0.34.x).
+# XTTS_EVAL_PERCENT (0.35.3): Anteil der Clips in metadata_eval.csv (xtts-finetune-webui nimmt 15 %); fester Zufalls-Startwert = reproduzierbar.
+XTTS_EVAL_PERCENT = 15
 PERFECT_XTTS_MIN = 120
 PERFECT_RVC_MIN = 60
 ONECLICK_EXPORT_MODE = 0

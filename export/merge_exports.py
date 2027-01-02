@@ -5,6 +5,7 @@ Anlass: Große Aufnahmemengen werden in mehreren Durchläufen verarbeitet; jeder
 Export-Ordner mit eigener metadata.csv. Hier werden die gewählten Ordner aus output/ zu einem neuen Ordner
 output/<Name>_zusammen_<Datum>_<Zeit>/ vereint:
     XTTS/wavs/*.wav + XTTS/metadata.csv   (alle Zeilen aneinandergehängt)
+    XTTS/metadata_train.csv + metadata_eval.csv + lang.txt  (seit 0.35.3, neu gemischt, Format der xtts-finetune-webui)
     RVC/*.wav
     export_info.txt (Quellen, Anzahl, Minuten)
 Erkannt werden Ordner aus "Perfekter Datensatz"/"Export aller Daten" (XTTS/, RVC/) und aus dem Export in zwei Ordner
@@ -19,6 +20,7 @@ from pathlib import Path
 import soundfile as sf
 
 from config import OUTPUT_DIR, LJSPEECH_METADATA_FILENAME, PROJECT_VERSION
+from export.export_dataset import write_train_eval
 from export.export_package import make_output_folder
 
 
@@ -52,7 +54,7 @@ def merge(folder_names: list, merged_name: str = "", base: Path = None, out_base
     """Führt die benannten Export-Ordner (Namen unter output/) zusammen. Gibt ein Dict mit folder, xtts, rvc,
     xtts_s, rvc_s, renamed, sources, errors, notes zurück (folder None, wenn nichts zu tun war)."""
     base = Path(base) if base else OUTPUT_DIR
-    res = {"folder": None, "xtts": 0, "rvc": 0, "xtts_s": 0.0, "rvc_s": 0.0, "renamed": 0,
+    res = {"folder": None, "train": 0, "eval": 0, "xtts": 0, "rvc": 0, "xtts_s": 0.0, "rvc_s": 0.0, "renamed": 0,
            "sources": [], "errors": [], "notes": []}
     picked = []
     for n in folder_names or []:
@@ -108,8 +110,28 @@ def merge(folder_names: list, merged_name: str = "", base: Path = None, out_base
         res["sources"].append(f"{n}: XTTS {nx}, RVC {nr}")
     with open(folder / "XTTS" / LJSPEECH_METADATA_FILENAME, "w", encoding="utf-8", newline="") as fh:
         csv.writer(fh, delimiter="|", lineterminator="\n").writerows(rows_out)
+    # 0.35.3: metadata_train.csv / metadata_eval.csv / lang.txt neu aus allen Zeilen (frisch gemischt, einheitlicher Eval-Anteil)
+    spk, lang = merged_name, None
+    for n, parts in picked:
+        if parts["xtts"] is None:
+            continue
+        try:
+            with open(parts["xtts"] / "metadata_train.csv", "r", encoding="utf-8", newline="") as fh:
+                rr = list(csv.reader(fh, delimiter="|"))
+            if len(rr) > 1 and len(rr[1]) >= 3:
+                spk = rr[1][2]
+        except OSError:
+            pass
+        try:
+            lang = (parts["xtts"] / "lang.txt").read_text(encoding="utf-8").strip() or None
+        except OSError:
+            pass
+        if lang:
+            break
+    res["train"], res["eval"] = write_train_eval(folder / "XTTS", [(r[0], r[1]) for r in rows_out], spk, lang)
     info = [f"Perfect Dataset GUI {PROJECT_VERSION} — zusammengeführter Datensatz",
             f"Erstellt: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+            f"Train/Eval: {res['train']}/{res['eval']} Zeilen (metadata_train.csv / metadata_eval.csv)",
             f"XTTS: {res['xtts']} Clips ({res['xtts_s'] / 60:.1f} min), RVC: {res['rvc']} Clips ({res['rvc_s'] / 60:.1f} min)",
             f"Umbenannt wegen gleicher Dateinamen: {res['renamed']}",
             "Quellen:", *[f"  {s}" for s in res["sources"]], *res["notes"]]

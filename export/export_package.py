@@ -106,7 +106,7 @@ def export_package(speaker_name: str = "", base: Path = None) -> dict:
     folder = make_output_folder(speaker_name, base)
     result["folder"] = folder
 
-    xtts, skipped, xerr = export_xtts(entries, folder / "XTTS")
+    xtts, skipped, xerr = export_xtts(entries, folder / "XTTS", speaker_name=speaker_name)
     rvc, rerr = export_rvc(entries, folder / "RVC")
     result.update(xtts=xtts, rvc=rvc, skipped_no_text=skipped, errors=xerr + rerr)
 
@@ -203,7 +203,7 @@ def export_perfect(speaker_name: str = "", base: Path = None, xtts_min: float = 
     rs = select_best(xs, rvc_min * 60.0)
     folder = make_output_folder(speaker_name, base)
     result["folder"] = folder
-    _x, _skipped, xerr = export_xtts(xs, folder / "XTTS", names=names)
+    _x, _skipped, xerr = export_xtts(xs, folder / "XTTS", names=names, speaker_name=speaker_name)
     _r, rerr = export_rvc(rs, folder / "RVC", names=names)
     result["errors"] = xerr + rerr
     result.update(xtts=len(xs), xtts_s=sum(e.duration_s for e in xs), rvc=len(rs), rvc_s=sum(e.duration_s for e in rs))
@@ -215,6 +215,7 @@ def export_perfect(speaker_name: str = "", base: Path = None, xtts_min: float = 
         f"nicht hochwertig (nicht exportiert): {result['review']}",
         f"XTTS: {result['xtts']} Clips ({result['xtts_s'] / 60:.1f} min), begrenzt auf {xtts_min:g} min",
         f"RVC: {result['rvc']} Clips ({result['rvc_s'] / 60:.1f} min), begrenzt auf {rvc_min:g} min",
+        f"XTTS-Training (xtts-finetune-webui): XTTS/metadata_train.csv + metadata_eval.csv ({settings.get('XTTS_EVAL_PERCENT'):g} % Eval) + lang.txt",
         f"Auswahl: Rangwert = 0,7 × Round-Trip + 0,3 × NISQA; Budget je Quelldatei proportional zur Länge.",
         f"Schwelle hochwertig: Round-Trip >= {settings.get('ONECLICK_GOOD_MIN_SCORE'):.2f}",
         f"Ziel-Lautstärke der Clips: {settings.get('TARGET_LUFS')} LUFS",
@@ -271,7 +272,7 @@ def export_split(speaker_name: str = "", base: Path = None) -> dict:
         if not ents:
             continue
         sub = folder / bucket
-        _x, skipped, xerr = export_xtts(ents, sub / "XTTS", names=names)
+        _x, skipped, xerr = export_xtts(ents, sub / "XTTS", names=names, speaker_name=speaker_name)
         _r, rerr = export_rvc(ents, sub / "RVC", names=names)
         result["errors"] += xerr + rerr
         key = "good" if bucket == "hochwertig" else "review"

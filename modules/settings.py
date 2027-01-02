@@ -104,6 +104,7 @@ SETTINGS_SPEC = {
     "ONECLICK_GOOD_MIN_SCORE": (config.ONECLICK_GOOD_MIN_SCORE, 0.3, 1.0, 0.05, "export", 2),
     "ONECLICK_MUSIC_TO_REVIEW": (config.ONECLICK_MUSIC_TO_REVIEW, 0, 1, 1, "export", 0),
     "ONECLICK_RECLIP": (config.ONECLICK_RECLIP, 0, 1, 1, "export", 0),
+    "XTTS_EVAL_PERCENT": (config.XTTS_EVAL_PERCENT, 1, 50, 1, "export", 0),
     "PERFECT_XTTS_MIN": (config.PERFECT_XTTS_MIN, 0, 1000, 5, "export", 0),
     "PERFECT_RVC_MIN": (config.PERFECT_RVC_MIN, 0, 1000, 5, "export", 0),
     "PRESCREEN_ENABLED": (config.PRESCREEN_ENABLED, 0, 1, 1, "music", 0),

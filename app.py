@@ -36,7 +36,7 @@ from modules import speaker_select
 from export.export_package import export_package
 from config import (
     WORKING_SAMPLE_RATE, EXPORT_SAMPLE_RATES, EXPORT_DIR, DATA_DIR, SEGMENTS_DIR, PROJECT_VERSION,
-    SUPPORTED_TRANSCRIPTION_LANGUAGES, WHISPERX_LANGUAGE, PROCESSED_DIR,
+    SUPPORTED_TRANSCRIPTION_LANGUAGES, WHISPERX_LANGUAGE, PROCESSED_DIR, CURRENT_RUN_DIR,
 )
 from i18n import t
 from modules import pdg_log
@@ -434,6 +434,10 @@ def handle_segment_and_transcribe(device, input_language, progress=gr.Progress()
     # Ein eigener Prozess garantiert beim Beenden die vollständige Freigabe
     # durch das Betriebssystem, unabhängig davon, was CTranslate2/pyannote
     # intern an Speicher gecacht halten (siehe CHANGELOG 0.20.7).
+    try:   # 0.35.3: Sprache merken, der XTTS-Export schreibt sie als lang.txt
+        (CURRENT_RUN_DIR / "language.txt").write_text(str(input_language).strip() + "\n", encoding="utf-8")
+    except Exception:
+        pass
     cmd = [sys.executable, str(SEGMENT_WORKER_PATH), "--device", device, "--language", input_language]
     proc = subprocess.Popen(
         cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
@@ -1202,7 +1206,7 @@ def handle_merge(selected, merged_name):
     if r["folder"] is None:
         return "⚠ Nichts zusammengeführt.\n" + "\n".join(r["notes"])
     lines = [f"✓ Ordner: {r['folder']}",
-             f"✓ XTTS/: {r['xtts']} Clips ({r['xtts_s'] / 60:.1f} min) + metadata.csv",
+             f"✓ XTTS/: {r['xtts']} Clips ({r['xtts_s'] / 60:.1f} min) + metadata.csv, metadata_train.csv ({r['train']}) / metadata_eval.csv ({r['eval']}), lang.txt",
              f"✓ RVC/: {r['rvc']} Clips ({r['rvc_s'] / 60:.1f} min)"]
     if r["renamed"]:
         lines.append(f"ℹ {r['renamed']} Datei(en) wegen gleicher Namen umbenannt (Suffix -2, -3 …)")

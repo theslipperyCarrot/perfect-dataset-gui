@@ -26,7 +26,9 @@ DEFAULT_MUSIC_MODE = "remove_music"
 REFERENCE_MIN_S = 3.0          # kürzer lässt sich keine Stimme zuverlässig fingerabdrucken
 REFERENCE_GOOD_S = 15.0         # darunter Hinweis: mehr Referenz-Material macht die Erkennung stabiler
 REFERENCE_ODD_FILE_SIM = 0.45   # Datei, deren Fenster im Mittel so wenig zum Gesamt-Fingerabdruck passen, wird gemeldet
-REFERENCE_WARN_COHESION = 0.55  # 5%-Wert der Fenster-Ähnlichkeit zum Mittel: darunter vermutlich mehrere Stimmen/Musik
+REFERENCE_WARN_COHESION = 0.40  # 5%-Wert der Fenster-Ähnlichkeit zum Mittel (nur gute Fenster, s. u.): darunter vermutlich mehrere Stimmen/Musik
+REFERENCE_QUALITY_SPEECH = 0.85 # 0.35.3: Für die Einheitlichkeit zählen nur Fenster, die fast nur Sprache enthalten ...
+REFERENCE_QUALITY_DB = 12.0     # ... und höchstens so viele dB leiser als das mittlere Fenster sind (Pausen, Atem, Ausklingen fallen heraus)
 
 
 class StageProgress:
@@ -49,7 +51,8 @@ class StageProgress:
 # Referenz-Stimme
 # ---------------------------------------------------------------------
 def _ref_windows(path) -> tuple:
-    """Fenster-Einbettungen EINER Referenz-Datei -> (emb, Dauer in s)."""
+    """Fenster-Einbettungen EINER Referenz-Datei -> (emb, Dauer in s, gut). "gut" (bool je Fenster): fast nur Sprache und
+    nicht deutlich leiser als der Durchschnitt — nur für die Einheitlichkeits-Messung, nicht für den Fingerabdruck."""
     from modules.audio_io import _load_audio_any
     import librosa
     audio, sr = _load_audio_any(Path(path))
@@ -69,7 +72,9 @@ def _ref_windows(path) -> tuple:
         i0 = int(starts[idx] * speaker_select.SR)
         chunk = audio[i0:i0 + wlen]
         waves[j, :len(chunk)] = chunk
-    return speaker_select.embed_batch(waves), dur
+    lev = np.array([20.0 * np.log10(np.sqrt(np.mean(w ** 2)) + 1e-9) for w in waves])
+    good = (frac[keep] >= REFERENCE_QUALITY_SPEECH) & (lev >= np.median(lev) - REFERENCE_QUALITY_DB)
+    return speaker_select.embed_batch(waves), dur, good
 
 
 def set_reference(paths) -> dict:
@@ -80,17 +85,18 @@ def set_reference(paths) -> dict:
     if isinstance(paths, (str, Path)):
         paths = [paths]
     paths = [p for p in paths if p]
-    embs, durs, used = [], [], []
+    embs, durs, used, goods = [], [], [], []
     try:
         for p in paths:
             try:
-                e, d = _ref_windows(p)
+                e, d, g = _ref_windows(p)
             except Exception as ex:
                 print(f"[oneclick] Referenz {Path(p).name}: übersprungen ({type(ex).__name__}: {ex})", flush=True)
                 continue
             if d < 0.8 or len(e) == 0:
                 continue
             embs.append(e)
+            goods.append(g)
             durs.append(d)
             used.append(Path(p).name)
     finally:
@@ -104,13 +110,17 @@ def set_reference(paths) -> dict:
     per_file = [float((e @ vec).mean()) for e in embs]
     odd = [f"{n} ({m:.2f})" for n, m in zip(used, per_file) if m < REFERENCE_ODD_FILE_SIM and len(used) > 2]
     sims = emb @ vec
+    good = np.concatenate(goods) if goods else np.zeros(len(sims), dtype=bool)
+    if good.sum() >= 20:          # genug gute Fenster: nur diese bewerten (Pausen/Atem ziehen den 5%-Wert sonst künstlich herunter)
+        sims = sims[good]
     cohesion = float(np.percentile(sims, 5)) if len(sims) else 0.0
     speaker_select.SPEAKERS_DIR.mkdir(parents=True, exist_ok=True)
     np.save(speaker_select.SPEAKERS_DIR / "target.npy", vec)
     warning = ""
     if cohesion < REFERENCE_WARN_COHESION:
-        warning = (f"Die Fenster der Referenz ähneln einander nur wenig (5%-Wert {cohesion:.2f}) — "
-                   "enthält sie mehrere Stimmen oder Musik? Besser Clips mit ausschließlich der Zielstimme nehmen.")
+        warning = (f"Einzelne Fenster der Referenz weichen deutlich vom Durchschnitt ab (5%-Wert {cohesion:.2f}, Richtwert ab "
+                   f"{REFERENCE_WARN_COHESION:.2f}). Bei nur einer Stimme ist das meist unkritisch; bei mehreren Stimmen oder Musik wäre der Wert "
+                   "deutlich niedriger. Ob die Referenz taugt, zeigt Schritt 4 („… Dateien mit passender Stimme“).")
     if odd:
         warning += (" " if warning else "") + "Auffällig abweichende Datei(en): " + ", ".join(odd) + " — vermutlich andere Stimme, bitte prüfen."
     if dur < REFERENCE_GOOD_S:
